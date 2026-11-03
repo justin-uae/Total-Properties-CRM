@@ -40,16 +40,17 @@ function presetRange(preset: Preset): { from: string; to: string } | null {
   }
 }
 
-type Filter = { preset: Preset; from: string; to: string; building: string };
+type Filter = { preset: Preset; from: string; to: string; building: string; status: string; bank: string; q: string };
 
 function initialFilter(): Filter {
-  const fallback: Filter = { preset: 'this-year', ...presetRange('this-year')!, building: '' };
+  const fallback: Filter = { preset: 'this-year', ...presetRange('this-year')!, building: '', status: '', bank: '', q: '' };
   try {
     const saved = JSON.parse(localStorage.getItem(FILTER_KEY) || 'null');
     if (!saved || !PRESETS.some((p) => p.id === saved.preset)) return fallback;
     // Presets are re-computed so "This month" stays current; custom ranges are kept as saved.
     const range = presetRange(saved.preset) || { from: saved.from, to: saved.to };
-    return { preset: saved.preset, ...range, building: String(saved.building || '') };
+    // Status / bank / search only apply to the outbound cheque report, so they start empty.
+    return { preset: saved.preset, ...range, building: String(saved.building || ''), status: '', bank: '', q: '' };
   } catch {
     return fallback;
   }
@@ -68,15 +69,24 @@ export function ReportPage({ report }: { report: ReportKey }) {
   const [doc, setDoc] = useState<ReportDoc | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
 
   useEffect(() => { setFilter(initialFilter()); }, []);
 
+  // Debounce the beneficiary / cheque # search so typing doesn't refetch on every key.
+  useEffect(() => {
+    const t = setTimeout(() => setFilter((f) => (f && f.q !== search ? { ...f, q: search } : f)), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
   useEffect(() => {
     if (!filter) return;
-    try { localStorage.setItem(FILTER_KEY, JSON.stringify(filter)); } catch { /* storage unavailable */ }
+    try { localStorage.setItem(FILTER_KEY, JSON.stringify({ preset: filter.preset, from: filter.from, to: filter.to, building: filter.building })); } catch { /* storage unavailable */ }
   }, [filter]);
 
-  const query = filter ? new URLSearchParams({ from: filter.from, to: filter.to, building: filter.building }).toString() : '';
+  const query = filter
+    ? new URLSearchParams(Object.entries({ from: filter.from, to: filter.to, building: filter.building, status: filter.status, bank: filter.bank, q: filter.q }).filter(([, v]) => v)).toString()
+    : '';
 
   async function load() {
     if (!query) return;
@@ -106,6 +116,7 @@ export function ReportPage({ report }: { report: ReportKey }) {
   }
 
   const snapshot = report === 'report-occupancy';
+  const outbound = report === 'report-outbound-cheques';
 
   return (
     <div className="space-y-5">
@@ -138,12 +149,34 @@ export function ReportPage({ report }: { report: ReportKey }) {
             </>
           )}
           <label className="block min-w-[200px]">
-            <span className="label">Building / Property</span>
+            <span className="label">{outbound ? 'Property' : 'Building / Property'}</span>
             <select className="input" value={filter.building} onChange={(e) => setFilter((f) => f && ({ ...f, building: e.target.value }))}>
-              <option value="">All buildings</option>
+              <option value="">{outbound ? 'All properties' : 'All buildings'}</option>
               {(doc?.buildings || (filter.building ? [filter.building] : [])).map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
           </label>
+          {outbound && (
+            <>
+              <label className="block min-w-[150px]">
+                <span className="label">Status</span>
+                <select className="input" value={filter.status} onChange={(e) => setFilter((f) => f && ({ ...f, status: e.target.value }))}>
+                  <option value="">All statuses</option>
+                  {(doc?.filterOptions?.statuses || []).map((st) => <option key={st} value={st}>{st}</option>)}
+                </select>
+              </label>
+              <label className="block min-w-[150px]">
+                <span className="label">Bank</span>
+                <select className="input" value={filter.bank} onChange={(e) => setFilter((f) => f && ({ ...f, bank: e.target.value }))}>
+                  <option value="">All banks</option>
+                  {(doc?.filterOptions?.banks || (filter.bank ? [filter.bank] : [])).map((b) => <option key={b} value={b}>{b}</option>)}
+                </select>
+              </label>
+              <label className="block min-w-[200px]">
+                <span className="label">Beneficiary / Cheque #</span>
+                <input className="input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search…" />
+              </label>
+            </>
+          )}
           <div className="flex flex-wrap gap-2 lg:ml-auto">
             <button type="button" onClick={load} disabled={loading} className="btn-secondary flex items-center gap-2 disabled:opacity-60">
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
@@ -164,7 +197,8 @@ export function ReportPage({ report }: { report: ReportKey }) {
         <div className={`space-y-5 transition-opacity ${loading ? 'opacity-60' : ''}`}>
           <p className="text-sm text-slate-500">
             <span className="font-semibold text-slate-700">{periodLabel(doc)}</span>
-            {' · '}{doc.building || 'All buildings'}
+            {' · '}{doc.building || (outbound ? 'All properties' : 'All buildings')}
+            {doc.status ? ` · ${doc.status}` : ''}{doc.bank ? ` · ${doc.bank}` : ''}{doc.q ? ` · “${doc.q}”` : ''}
           </p>
 
           <div className={`grid gap-3 sm:grid-cols-2 ${doc.kpis.length > 4 ? 'xl:grid-cols-5' : 'xl:grid-cols-4'}`}>

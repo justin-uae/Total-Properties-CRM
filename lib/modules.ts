@@ -25,8 +25,10 @@ import {
   BarChart3,
   Building,
   FileBarChart,
-  Wallet
+  Wallet,
+  Landmark
 } from 'lucide-react';
+import { OUTBOUND_STATUSES, PAYMENT_PURPOSES } from '@/lib/outbound-cheques';
 
 export type FieldType = 'text' | 'email' | 'tel' | 'number' | 'money' | 'textarea' | 'select' | 'date' | 'time' | 'datetime' | 'checkbox' | 'checkbox-group' | 'file' | 'file-multi' | 'password';
 
@@ -566,6 +568,37 @@ export const modules: ModuleConfig[] = [
     ]
   },
   {
+    // Cheques our company issues (separate from the inbound 'cheques' diary). Status and
+    // reminder rules live in lib/outbound-cheques.ts.
+    slug: 'outbound-cheques',
+    title: 'Outbound Cheque Payments',
+    singular: 'Outbound Cheque',
+    group: 'Finance',
+    description: 'Cheques issued by the company: due dates, clearing status, reminders 20, 5 and 1 day before the cheque date, and attachments.',
+    icon: Landmark,
+    defaultStatus: 'Issued',
+    statuses: OUTBOUND_STATUSES,
+    tableFields: ['chequeNumber', 'beneficiaryName', 'bankName', 'chequeDate', 'amount', 'property', 'status'],
+    fields: [
+      { name: 'chequeNumber', label: 'Cheque Number', type: 'text', required: true },
+      { name: 'beneficiaryName', label: 'Beneficiary Name', type: 'text', required: true },
+      { name: 'bankName', label: 'Bank Name (our account)', type: 'text', required: true },
+      { name: 'amount', label: 'Amount', type: 'money', required: true },
+      { name: 'issueDate', label: 'Issue Date', type: 'date', required: true },
+      { name: 'chequeDate', label: 'Cheque Date', type: 'date', required: true },
+      { name: 'paymentPurpose', label: 'Payment Purpose', type: 'select', options: PAYMENT_PURPOSES, required: true },
+      { name: 'purposeDetails', label: 'Payment Details', type: 'text', placeholder: 'e.g. Q4 rent, invoice #, PO #' },
+      { name: 'relatedContract', label: 'Related Contract', type: 'select', optionsSource: 'contracts', optionsValueField: 'contractNumber', autofill: { targetField: 'property', sourceDataField: 'location' } },
+      { name: 'property', label: 'Property / Building', type: 'text' },
+      { name: 'clearedDate', label: 'Cleared On', type: 'date', showWhen: { field: 'status', equals: 'Cleared' } },
+      { name: 'returnReason', label: 'Return Reason', type: 'text', showWhen: { field: 'status', equals: 'Returned' } },
+      { name: 'replacedBy', label: 'Replaced By (new cheque number)', type: 'text', showWhen: { field: 'status', equals: 'Replaced' } },
+      { name: 'chequeCopy', label: 'Cheque Copy', type: 'file', newRow: true, scan: true },
+      { name: 'supportingDocuments', label: 'Supporting Payment Documents', type: 'file-multi', scan: true },
+      { name: 'notes', label: 'Notes', type: 'textarea', colSpan: 2 }
+    ]
+  },
+  {
     slug: 'recurring-billing',
     title: 'Recurring Billing',
     singular: 'Recurring Billing Rule',
@@ -660,6 +693,18 @@ export const modules: ModuleConfig[] = [
     group: 'Reports / Accounting',
     description: 'Collected, pending and overdue payments, and upcoming cheques.',
     icon: Wallet,
+    statuses: [],
+    fields: [],
+    tableFields: [],
+    systemOnly: true
+  },
+  {
+    slug: 'report-outbound-cheques',
+    title: 'Outbound Cheque Report',
+    singular: 'Outbound Cheque Report',
+    group: 'Reports / Accounting',
+    description: 'Cheques issued by the company by date, beneficiary, bank, status and property.',
+    icon: Landmark,
     statuses: [],
     fields: [],
     tableFields: [],

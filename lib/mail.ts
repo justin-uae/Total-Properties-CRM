@@ -417,3 +417,56 @@ export async function sendPaymentReceiptEmail(paymentId: string) {
     data: { data: { ...data, receiptEmailSentAt: new Date().toISOString() } }
   });
 }
+
+const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/**
+ * Internal reminder that a cheque we issued is coming up (20 / 5 / 1 day before its date),
+ * so the account can be funded in time. Goes to the CRM team (CRM_CC_RECIPIENTS), or to
+ * OUTBOUND_CHEQUE_REMINDER_TO when set (comma-separated).
+ */
+export async function sendOutboundChequeReminderEmail(chequeId: string) {
+  const cheque = await prisma.record.findUnique({ where: { id: chequeId } });
+  if (!cheque || cheque.module !== 'outbound-cheques') throw new Error('Outbound cheque not found');
+  if (['Cleared', 'Returned', 'Cancelled', 'Replaced'].includes(cheque.status)) return;
+  if (!process.env.SMTP_HOST) throw new Error('SMTP is not configured');
+  const data = cheque.data as any;
+
+  const settings = await getSettings();
+  const companyName = String(settings.companyName || 'Our Company');
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  const to = splitEmails(process.env.OUTBOUND_CHEQUE_REMINDER_TO).length ? splitEmails(process.env.OUTBOUND_CHEQUE_REMINDER_TO) : CRM_CC_RECIPIENTS;
+
+  const chequeDay = new Date(`${String(data.chequeDate).slice(0, 10)}T00:00:00Z`);
+  const today = new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date())}T00:00:00Z`);
+  const daysLeft = Math.round((chequeDay.getTime() - today.getTime()) / 86400000);
+  const when = daysLeft <= 0 ? 'today' : daysLeft === 1 ? 'tomorrow' : `in ${daysLeft} days`;
+
+  const rows = ([
+    ['Cheque Number', data.chequeNumber],
+    ['Beneficiary', data.beneficiaryName],
+    ['Amount', currency(data.amount ?? 0)],
+    ['Cheque Date', data.chequeDate ? fmtDate(data.chequeDate) : ''],
+    ['Bank (our account)', data.bankName],
+    ['Payment Purpose', [data.paymentPurpose, data.purposeDetails].filter(Boolean).join(' — ')],
+    ['Property / Contract', [data.property, data.relatedContract].filter(Boolean).join(' — ')]
+  ] as [string, unknown][]).filter(([, v]) => v);
+  const table = rows.map(([label, value]) => `<tr><td style="padding:3px 14px 3px 0;color:#64748b;font-weight:600">${label}</td><td style="padding:3px 0;color:#0f172a">${escapeHtml(value)}</td></tr>`).join('');
+
+  const transporter = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: Number(process.env.SMTP_PORT || 587) === 465,
+    auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined
+  });
+
+  await transporter.sendMail({
+    from: process.env.SMTP_FROM || `${companyName} <noreply@example.com>`,
+    to,
+    subject: `Outbound cheque due ${when}: ${data.chequeNumber || ''} — ${currency(data.amount ?? 0)} to ${data.beneficiaryName || 'beneficiary'}`,
+    html:
+      `<p>This is a reminder that a cheque issued by ${escapeHtml(companyName)} is dated <b>${when}</b>. Please make sure the account has sufficient funds.</p>` +
+      `<table style="font-size:14px;margin:12px 0">${table}</table>` +
+      `<p><a href="${appUrl}/modules/outbound-cheques" style="display:inline-block;padding:9px 16px;background:${BRAND_ACCENT};color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Open Outbound Cheques</a></p>`
+  });
+}

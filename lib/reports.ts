@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { MonthlyPoint, REPORT_TITLES, ReportDoc, ReportKey, ReportKpi, ReportTable } from '@/lib/report-types';
+import { OUTBOUND_STATUSES, OUTBOUND_VOID, outboundAutoStatus } from '@/lib/outbound-cheques';
 
 // Builds the Reports / Accounting pages straight from existing CRM records — nothing
 // is stored separately, so the numbers always match the modules they come from.
@@ -13,7 +14,7 @@ import { MonthlyPoint, REPORT_TITLES, ReportDoc, ReportKey, ReportKpi, ReportTab
 //                                   cheques have no building, so they take the building
 //                                   of the client's contract.
 
-export type ReportFilter = { from: string; to: string; building: string };
+export type ReportFilter = { from: string; to: string; building: string; status?: string; bank?: string; q?: string };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UPCOMING_DAYS = 90;
@@ -106,11 +107,11 @@ async function load(module: string): Promise<Row[]> {
 }
 
 async function loadData() {
-  const [offices, contracts, invoices, payments, cheques] = await Promise.all([
-    load('services-offices'), load('contracts'), load('invoices'), load('payments'), load('cheques')
+  const [offices, contracts, invoices, payments, cheques, outbound] = await Promise.all([
+    load('services-offices'), load('contracts'), load('invoices'), load('payments'), load('cheques'), load('outbound-cheques')
   ]);
   const today = todayIso();
-  const buildings = buildingIndex([...offices.map((r) => r.data.location), ...contracts.map((r) => r.data.location)]);
+  const buildings = buildingIndex([...offices.map((r) => r.data.location), ...contracts.map((r) => r.data.location), ...outbound.map((r) => r.data.property)]);
 
   const contractRows = contracts.map((r) => ({
     id: r.id,
@@ -203,7 +204,20 @@ async function loadData() {
     .filter((r) => !NOT_OFFICES.includes(r.data.serviceType) && r.status !== 'Inactive')
     .map((r) => ({ status: r.status, building: buildings.canonical(r.data.location) || NO_BUILDING }));
 
-  return { today, buildings: buildings.list, contractRows, invoiceRows, collections, chequesInHand, officeRows };
+  const outboundRows = outbound.map((r) => ({
+    status: outboundAutoStatus(r.status, r.data.chequeDate, today),
+    number: String(r.data.chequeNumber || ''),
+    beneficiary: String(r.data.beneficiaryName || ''),
+    bank: String(r.data.bankName || '').trim(),
+    issue: isoDate(r.data.issueDate),
+    date: isoDate(r.data.chequeDate),
+    amount: num(r.data.amount),
+    purpose: [r.data.paymentPurpose, r.data.purposeDetails].filter(Boolean).join(' - '),
+    contract: String(r.data.relatedContract || ''),
+    building: buildings.canonical(r.data.property) || NO_BUILDING
+  }));
+
+  return { today, buildings: buildings.list, contractRows, invoiceRows, collections, chequesInHand, officeRows, outboundRows };
 }
 
 type Data = Awaited<ReturnType<typeof loadData>>;
@@ -471,6 +485,62 @@ function paymentsReport(d: Data, f: ReportFilter) {
   return { kpis, tables, notes: ['Pending and overdue cover invoices issued in the selected period. Upcoming cheques are not limited by the period.'] };
 }
 
+function outboundReport(d: Data, f: ReportFilter) {
+  const q = (f.q || '').trim().toLowerCase();
+  const list = d.outboundRows
+    .filter((c) => inRange(c.date, f.from, f.to))
+    .filter((c) => !f.status || c.status === f.status)
+    .filter((c) => !f.bank || c.bank.toLowerCase() === f.bank.toLowerCase())
+    .filter((c) => !q || [c.beneficiary, c.number, c.purpose, c.contract].some((v) => v.toLowerCase().includes(q)))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const live = list.filter((c) => !OUTBOUND_VOID.includes(c.status));
+  const by = (status: string) => list.filter((c) => c.status === status);
+  const total = (rows: typeof list) => sum(rows, (c) => c.amount);
+  const count = (rows: typeof list) => plural(rows.length, 'cheque');
+
+  const kpis: ReportKpi[] = [
+    { label: 'Total Issued', value: total(live), format: 'money', hint: `${count(live)} (excl. cancelled / replaced)` },
+    { label: 'Upcoming', value: total(by('Upcoming')), format: 'money', hint: count(by('Upcoming')), tone: 'warning' },
+    { label: 'Due', value: total(by('Due')), format: 'money', hint: `${count(by('Due'))} not yet cleared`, tone: 'critical' },
+    { label: 'Cleared', value: total(by('Cleared')), format: 'money', hint: count(by('Cleared')), tone: 'good' },
+    { label: 'Returned', value: total(by('Returned')), format: 'money', hint: count(by('Returned')) }
+  ];
+
+  const statusRows = OUTBOUND_STATUSES.map((status) => ({ status, count: by(status).length, amount: total(by(status)) })).filter((r) => r.count);
+  const tables: ReportTable[] = [
+    {
+      title: 'Outbound Cheques',
+      description: 'Cheques issued by the company with a cheque date in the selected period.',
+      columns: [
+        { key: 'date', label: 'Cheque Date', format: 'date' },
+        { key: 'number', label: 'Cheque #' },
+        { key: 'beneficiary', label: 'Beneficiary' },
+        { key: 'bank', label: 'Bank' },
+        { key: 'purpose', label: 'Purpose' },
+        { key: 'building', label: 'Property' },
+        { key: 'status', label: 'Status' },
+        { key: 'amount', label: 'Amount', format: 'money' }
+      ],
+      rows: list.map((c) => ({ date: c.date, number: c.number, beneficiary: c.beneficiary, bank: c.bank, purpose: c.purpose, building: c.building, status: c.status, amount: c.amount })),
+      totals: list.length ? { date: 'Total', amount: total(list) } : undefined,
+      empty: 'No outbound cheques match these filters.'
+    },
+    {
+      title: 'Summary by Status',
+      columns: [{ key: 'status', label: 'Status' }, { key: 'count', label: 'Cheques', format: 'count' }, { key: 'amount', label: 'Amount', format: 'money' }],
+      rows: statusRows,
+      totals: statusRows.length > 1 ? { status: 'Total', count: list.length, amount: total(list) } : undefined,
+      empty: 'No outbound cheques match these filters.'
+    }
+  ];
+
+  const filterOptions = {
+    statuses: OUTBOUND_STATUSES,
+    banks: Array.from(new Set(d.outboundRows.map((c) => c.bank).filter(Boolean))).sort((a, b) => a.localeCompare(b))
+  };
+  return { kpis, tables, filterOptions, notes: ['Upcoming = dated within 20 days; Due = cheque date reached and not yet marked Cleared.'] };
+}
+
 /** Keeps only rows for the chosen building (rows carry a `building` field). */
 function forBuilding(d: Data, building: string): Data {
   if (!building) return d;
@@ -481,7 +551,8 @@ function forBuilding(d: Data, building: string): Data {
     invoiceRows: keep(d.invoiceRows),
     collections: keep(d.collections),
     chequesInHand: keep(d.chequesInHand),
-    officeRows: keep(d.officeRows)
+    officeRows: keep(d.officeRows),
+    outboundRows: keep(d.outboundRows)
   };
 }
 
@@ -496,10 +567,11 @@ export async function buildReport(key: ReportKey, filter: ReportFilter): Promise
     key === 'report-accounting' ? accounting(d, f)
       : key === 'report-occupancy' ? occupancy(d)
         : key === 'report-contracts' ? contracts(d, f)
-          : paymentsReport(d, f);
+          : key === 'report-payments' ? paymentsReport(d, f)
+            : outboundReport(d, f);
 
   const notes = [...body.notes];
-  if (key !== 'report-occupancy' && key !== 'report-contracts') {
+  if (key === 'report-accounting' || key === 'report-payments') {
     notes.push('Invoices, payments and cheques have no building of their own; they are grouped by the building on the client’s contract.');
   }
 
@@ -515,6 +587,7 @@ export async function buildReport(key: ReportKey, filter: ReportFilter): Promise
     kpis: body.kpis,
     tables: body.tables,
     notes,
-    buildings
+    buildings,
+    ...('filterOptions' in body ? { filterOptions: body.filterOptions as ReportDoc['filterOptions'], status: f.status || '', bank: f.bank || '', q: f.q || '' } : {})
   };
 }

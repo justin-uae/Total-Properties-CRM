@@ -8,6 +8,7 @@ import { ipFromHeaders, recordTitle } from '@/lib/utils';
 import { deleteFile } from '@/lib/storage';
 import { meetingRoomClash } from '@/lib/meeting-rooms';
 import { applyRolePermissions } from '@/lib/permissions';
+import { OUTBOUND_REMINDER_DAYS, outboundAutoStatus, reminderFlag } from '@/lib/outbound-cheques';
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -55,11 +56,17 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const clash = await meetingRoomClash(data, id);
     if (clash) return NextResponse.json({ message: `Booking clash with ${clash.title}` }, { status: 409 });
   }
+  let status = String(body.status || data.status || before.status);
+  if (before.module === 'outbound-cheques') {
+    data.status = status = outboundAutoStatus(status, data.chequeDate);
+    // A new cheque date restarts the 20 / 5 / 1-day reminders.
+    if ((before.data as any)?.chequeDate !== data.chequeDate) for (const d of OUTBOUND_REMINDER_DAYS) delete data[reminderFlag(d)];
+  }
   const record = await prisma.record.update({
     where: { id },
     data: {
       title: recordTitle(before.module, data),
-      status: String(body.status || data.status || before.status),
+      status,
       source: data.source,
       location: data.location,
       dueAt: data.dueAt ? new Date(data.dueAt) : undefined,

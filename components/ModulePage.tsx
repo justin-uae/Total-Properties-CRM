@@ -14,6 +14,7 @@ import { IMPORTABLE_MODULES } from '@/lib/import-modules';
 import { MaintenanceDetail } from '@/components/MaintenanceDetail';
 import { RecordPaymentModal } from '@/components/RecordPaymentModal';
 import { ScanButton } from '@/components/ScanButton';
+import { OutboundChequeOverview } from '@/components/OutboundChequeOverview';
 import { AlertTriangle, Bell, Check, CreditCard, Download, Eye, EyeOff, FileText, Plus, RefreshCw, Send, Trash2, Upload, X as XIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -157,7 +158,8 @@ export function ModulePage({ slug, canInvoice = true }: { slug: string; canInvoi
         const v = String(r.data?.[field.optionsValueField] || '');
         if (!v || seen.has(v)) continue;
         seen.add(v);
-        const detail = [r.data?.contactName, r.data?.email || r.data?.telephone].filter(Boolean).join(' • ');
+        const owner = field.optionsValueField === 'companyName' ? '' : r.data?.clientName;
+        const detail = [owner, r.data?.contactName, r.data?.email || r.data?.telephone].filter(Boolean).join(' • ');
         out.push({ value: v, label: v, detail: detail || undefined });
       }
       return sortOptions(out);
@@ -432,6 +434,10 @@ export function ModulePage({ slug, canInvoice = true }: { slug: string; canInvoi
           <button onClick={startCreate} className="btn-primary"><Plus className="mr-2 inline h-4 w-4" />Add {module.singular}</button>
         </div>
       </div>
+
+      {module.slug === 'outbound-cheques' && !showForm && !loading && (
+        <OutboundChequeOverview rows={rows} onOpen={startEdit} />
+      )}
 
       {showForm && module.slug === 'invoices' && (
         <InvoiceForm existing={editing} onClose={() => setShowForm(false)} onSaved={load} />

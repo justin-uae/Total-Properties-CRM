@@ -25,7 +25,7 @@ export function fmtDate(value?: string | Date | null) {
 
 /** The list title shown for a record, derived from its data. */
 export function recordTitle(module: string, data: any) {
-  return data.fullName || data.companyName || data.clientName || data.visitorName || data.roomName || data.unitName || data.invoiceNumber || data.quoteNumber || data.contractNumber || data.ruleName || data.serviceName || `${module} record`;
+  return data.fullName || data.companyName || data.clientName || data.beneficiaryName || data.visitorName || data.roomName || data.unitName || data.invoiceNumber || data.quoteNumber || data.contractNumber || data.ruleName || data.serviceName || `${module} record`;
 }
 
 export function publicToken(prefix = 'tbc') {

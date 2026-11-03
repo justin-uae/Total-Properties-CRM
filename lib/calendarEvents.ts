@@ -11,7 +11,8 @@ export type CalendarEventKind =
   | 'lead-followup'
   | 'document-expiry'
   | 'deposit-refund'
-  | 'move-out';
+  | 'move-out'
+  | 'outbound-cheque';
 
 export type CalendarEvent = {
   id: string;
@@ -40,10 +41,11 @@ const KIND_META: Record<CalendarEventKind, { label: string; color: string; dot: 
   'lead-followup': { label: 'Lead Follow-up', color: 'bg-pink-50 text-pink-700', dot: 'bg-pink-500' },
   'document-expiry': { label: 'Document Expiry', color: 'bg-rose-50 text-rose-700', dot: 'bg-rose-500' },
   'deposit-refund': { label: 'Deposit Refund Due', color: 'bg-teal-50 text-teal-700', dot: 'bg-teal-500' },
-  'move-out': { label: 'Move-Out', color: 'bg-slate-100 text-slate-700', dot: 'bg-slate-500' }
+  'move-out': { label: 'Move-Out', color: 'bg-slate-100 text-slate-700', dot: 'bg-slate-500' },
+  'outbound-cheque': { label: 'Outbound Cheque', color: 'bg-indigo-50 text-indigo-700', dot: 'bg-indigo-500' }
 };
 
-const CALENDAR_MODULES = ['meeting-room-bookings', 'viewings', 'contracts', 'invoices', 'quotations', 'leads', 'documents', 'deposits', 'move-outs'];
+const CALENDAR_MODULES = ['meeting-room-bookings', 'viewings', 'contracts', 'invoices', 'quotations', 'leads', 'documents', 'deposits', 'move-outs', 'outbound-cheques'];
 
 function toDateKey(value: unknown): string | null {
   if (!value) return null;
@@ -144,6 +146,14 @@ export async function getCalendarEvents(): Promise<CalendarEvent[]> {
           title: `Deposit Refund Due — ${data.clientName || row.title}`,
           subtitle: currency(data.amount),
           idSuffix: 'refund'
+        });
+        break;
+      case 'outbound-cheques':
+        if (['Cancelled', 'Replaced'].includes(row.status)) break;
+        push('outbound-cheque', data.chequeDate, {
+          title: `Cheque to ${data.beneficiaryName || row.title} — ${currency(data.amount)}`,
+          subtitle: [data.chequeNumber ? `#${data.chequeNumber}` : '', data.bankName, data.property].filter(Boolean).join(' • '),
+          idSuffix: 'outbound'
         });
         break;
       case 'move-outs':

@@ -12,6 +12,7 @@ import { generateContractNumber } from '@/lib/contracts';
 import { generateInvoiceNumber } from '@/lib/invoices';
 import { generateQuotationNumber } from '@/lib/quotations';
 import { applyRolePermissions } from '@/lib/permissions';
+import { outboundAutoStatus } from '@/lib/outbound-cheques';
 
 export async function GET(req: NextRequest) {
   await requireUser();
@@ -43,7 +44,8 @@ export async function POST(req: NextRequest) {
   if (!moduleMap[module]) return NextResponse.json({ message: 'Unknown module' }, { status: 404 });
   await assertCan(module, PermissionAction.CREATE);
   const data = body.data || {};
-  const status = String(body.status || data.status || moduleMap[module].defaultStatus || 'New');
+  let status = String(body.status || data.status || moduleMap[module].defaultStatus || 'New');
+  if (module === 'outbound-cheques') data.status = status = outboundAutoStatus(status, data.chequeDate);
 
   if (module === 'meeting-room-bookings') {
     const clash = await meetingRoomClash(data);

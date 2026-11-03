@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { getSettings } from '@/lib/settings';
 import { normalisePhone, isReminderDue as isDue } from '@/lib/utils';
+import { dueReminder, OUTBOUND_OPEN, outboundAutoStatus, reminderFlag } from '@/lib/outbound-cheques';
 
 export async function GET(req: Request) {
   const key = new URL(req.url).searchParams.get('key');
@@ -102,5 +103,29 @@ export async function GET(req: Request) {
     { dateField: 'chequeDate', flag: 'depositReminderQueuedAt', trigger: 'Cheque Deposit Reminder', daysBefore: 5 }
   ]);
 
-  return NextResponse.json({ queued, skippedNoPhone });
+  // Outbound cheques (issued by us): move Issued -> Upcoming -> Due with the date, and queue
+  // the internal reminder 20, 5 and 1 day before the cheque date. Only the closest pending
+  // reminder is sent; stages already passed when the cheque was entered are just marked done.
+  let outboundUpdated = 0;
+  const outbound = await prisma.record.findMany({ where: { module: 'outbound-cheques', status: { in: OUTBOUND_OPEN } } });
+  for (const record of outbound) {
+    const d = { ...((record.data as any) || {}) };
+    const status = outboundAutoStatus(record.status, d.chequeDate);
+    let changed = status !== record.status;
+    const reminder = dueReminder(d);
+    if (reminder) {
+      await prisma.automationQueue.create({
+        data: { trigger: 'Outbound Cheque Reminder', payload: { recordId: record.id, daysBefore: reminder.send, daysLeft: reminder.daysLeft }, runAt: new Date() }
+      });
+      for (const days of [reminder.send, ...reminder.skip]) d[reminderFlag(days)] = new Date().toISOString();
+      changed = true;
+      queued++;
+    }
+    if (changed) {
+      await prisma.record.update({ where: { id: record.id }, data: { status, data: { ...d, status } } });
+      outboundUpdated++;
+    }
+  }
+
+  return NextResponse.json({ queued, skippedNoPhone, outboundUpdated });
 }

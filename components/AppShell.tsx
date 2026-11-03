@@ -12,12 +12,14 @@ const NOTIFICATIONS_POLL_MS = 3 * 60 * 1000;
 
 type NotificationItem = {
   id: string;
-  module: 'contracts' | 'documents';
+  module: 'contracts' | 'documents' | 'outbound-cheques';
   label: string;
   clientName: string;
   expiryDate: string;
   overdue: boolean;
   reminderSent: boolean;
+  upcomingText?: string;
+  overdueText?: string;
 };
 
 export type ShellUser = {
@@ -46,9 +48,9 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
-  // Notifications are only ever contract/document expiries, so there's nothing to show
-  // (and nothing worth fetching) for a role that can't view either module.
-  const canSeeNotifications = user.role === 'MASTER_ADMIN' || user.permissions.some((p) => (p.module === 'contracts' || p.module === 'documents') && p.action === 'VIEW');
+  // Notifications are contract/document expiries and outbound cheques coming due, so there's nothing to show
+  // (and nothing worth fetching) for a role that can't view any of those modules.
+  const canSeeNotifications = user.role === 'MASTER_ADMIN' || user.permissions.some((p) => ['contracts', 'documents', 'outbound-cheques'].includes(p.module) && p.action === 'VIEW');
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -155,11 +157,11 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
               {notifOpen && (
                 <div className="absolute right-0 z-50 mt-2 max-h-96 w-80 overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl sm:w-96">
                   <div className="border-b border-slate-100 p-4">
-                    <p className="font-bold">Expiry Notifications</p>
-                    <p className="text-xs text-slate-500">Contracts and documents expiring within 30 days.</p>
+                    <p className="font-bold">Notifications</p>
+                    <p className="text-xs text-slate-500">Contracts and documents expiring within 30 days, and outbound cheques due within 20 days.</p>
                   </div>
                   {notifications.length === 0 ? (
-                    <p className="p-6 text-center text-sm text-slate-500">No upcoming expiries.</p>
+                    <p className="p-6 text-center text-sm text-slate-500">Nothing coming up.</p>
                   ) : (
                     <div className="divide-y divide-slate-100">
                       {notifications.map((item) => (
@@ -172,7 +174,7 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
                           <p className="text-sm font-semibold">{item.label || 'Untitled'}</p>
                           <p className="text-xs text-slate-500">{item.clientName}</p>
                           <p className={`mt-1 text-xs font-semibold ${item.overdue ? 'text-red-600' : 'text-orange-600'}`}>
-                            {item.overdue ? 'Overdue since' : 'Expires'} {fmtDate(item.expiryDate)}
+                            {item.overdue ? item.overdueText || 'Overdue since' : item.upcomingText || 'Expires'} {fmtDate(item.expiryDate)}
                             {item.reminderSent ? ' · WhatsApp sent' : ''}
                           </p>
                         </Link>

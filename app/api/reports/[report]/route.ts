@@ -8,6 +8,7 @@ import { isReportKey } from '@/lib/report-types';
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 // GET /api/reports/<report>?from=YYYY-MM-DD&to=YYYY-MM-DD&building=<name>&format=json|xlsx|pdf
+// (the outbound cheque report also takes status, bank and q = beneficiary / cheque # search)
 export async function GET(req: NextRequest, { params }: { params: Promise<{ report: string }> }) {
   const { report } = await params;
   if (!isReportKey(report)) return NextResponse.json({ message: 'Unknown report' }, { status: 404 });
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ repo
   if (from > to) [from, to] = [to, from];
 
   try {
-    const doc = await buildReport(report, { from, to, building: q.get('building') || '' });
+    const doc = await buildReport(report, { from, to, building: q.get('building') || '', status: q.get('status') || '', bank: q.get('bank') || '', q: q.get('q') || '' });
     const format = q.get('format');
     if (format === 'xlsx' || format === 'pdf') {
       const body = format === 'xlsx' ? await reportToXlsx(doc) : await reportToPdf(doc);

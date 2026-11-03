@@ -6,7 +6,8 @@ export const REPORT_TITLES = {
   'report-accounting': 'Accounting Report',
   'report-occupancy': 'Office Occupancy Report',
   'report-contracts': 'Contract Report',
-  'report-payments': 'Payment Report'
+  'report-payments': 'Payment Report',
+  'report-outbound-cheques': 'Outbound Cheque Report'
 } as const;
 
 export type ReportKey = keyof typeof REPORT_TITLES;
@@ -53,6 +54,11 @@ export type ReportDoc = {
   tables: ReportTable[];
   notes: string[];
   buildings: string[];
+  /** Extra filters offered by this report (outbound cheques: status, bank, beneficiary search). */
+  filterOptions?: { statuses: string[]; banks: string[] };
+  status?: string;
+  bank?: string;
+  q?: string;
 };
 
 const moneyFormatter = new Intl.NumberFormat('en-AE', { style: 'currency', currency: 'AED' });

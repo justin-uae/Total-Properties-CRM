@@ -2,17 +2,22 @@ import { NextResponse } from 'next/server';
 import { can, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { PermissionAction } from '@prisma/client';
+import { currency } from '@/lib/utils';
+import { OUTBOUND_OPEN, UPCOMING_DAYS } from '@/lib/outbound-cheques';
 
 const LOOKAHEAD_DAYS = 30;
 
 type NotificationItem = {
   id: string;
-  module: 'contracts' | 'documents';
+  module: 'contracts' | 'documents' | 'outbound-cheques';
   label: string;
   clientName: string;
   expiryDate: string;
   overdue: boolean;
   reminderSent: boolean;
+  /** Wording for the date line, e.g. "Expires" / "Overdue since". */
+  upcomingText?: string;
+  overdueText?: string;
 };
 
 export async function GET() {
@@ -23,12 +28,15 @@ export async function GET() {
   const horizon = new Date(today);
   horizon.setDate(horizon.getDate() + LOOKAHEAD_DAYS);
 
-  const [contracts, documents] = await Promise.all([
+  const [contracts, documents, outbound] = await Promise.all([
     can(user, 'contracts', PermissionAction.VIEW)
       ? prisma.record.findMany({ where: { module: 'contracts', status: { notIn: ['Expired', 'Cancelled'] } } })
       : Promise.resolve([]),
     can(user, 'documents', PermissionAction.VIEW)
       ? prisma.record.findMany({ where: { module: 'documents', status: { notIn: ['Expired', 'Archived', 'Missing'] } } })
+      : Promise.resolve([]),
+    can(user, 'outbound-cheques', PermissionAction.VIEW)
+      ? prisma.record.findMany({ where: { module: 'outbound-cheques', status: { in: OUTBOUND_OPEN } } })
       : Promise.resolve([])
   ]);
 
@@ -65,6 +73,27 @@ export async function GET() {
       expiryDate: dateStr,
       overdue: date < today,
       reminderSent: Boolean(d.whatsappReminderSentAt)
+    });
+  }
+
+  // Cheques we issued that are dated within the reminder window (or already due, not yet cleared).
+  const chequeHorizon = new Date(today);
+  chequeHorizon.setDate(chequeHorizon.getDate() + UPCOMING_DAYS);
+  for (const r of outbound) {
+    const d = (r.data as any) || {};
+    if (!d.chequeDate) continue;
+    const date = new Date(d.chequeDate);
+    if (Number.isNaN(date.getTime()) || date > chequeHorizon) continue;
+    items.push({
+      id: r.id,
+      module: 'outbound-cheques',
+      label: `Outbound cheque ${d.chequeNumber || ''} · ${currency(d.amount)}`,
+      clientName: d.beneficiaryName || '',
+      expiryDate: d.chequeDate,
+      overdue: date <= today,
+      reminderSent: false,
+      upcomingText: 'Cheque date',
+      overdueText: 'Due since'
     });
   }
 

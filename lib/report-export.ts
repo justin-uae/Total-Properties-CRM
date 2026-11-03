@@ -12,6 +12,11 @@ export function reportFileName(doc: ReportDoc, ext: string) {
   return `${base}_${range}.${ext}`;
 }
 
+/** e.g. "Status: Due · Bank: ADCB · Search: acme" for reports with extra filters. */
+function extraFilters(doc: ReportDoc) {
+  return [doc.status && `Status: ${doc.status}`, doc.bank && `Bank: ${doc.bank}`, doc.q && `Search: ${doc.q}`].filter(Boolean).join('  ·  ');
+}
+
 const KPI_FORMAT: Record<string, ValueFormat> = { money: 'money', count: 'count', percent: 'percent' };
 const MONEY_FMT = '"AED" #,##0.00';
 
@@ -25,6 +30,7 @@ export async function reportToXlsx(doc: ReportDoc): Promise<Buffer> {
   summary.addRow([doc.title]).font = { bold: true, size: 14 };
   summary.addRow([periodLabel(doc)]);
   summary.addRow([`Building: ${doc.building || 'All buildings'}`]);
+  if (extraFilters(doc)) summary.addRow([extraFilters(doc)]);
   summary.addRow([`Generated: ${new Date(doc.generatedAt).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' })}`]);
   summary.addRow([]);
   const head = summary.addRow(['Measure', 'Value', 'Notes']);
@@ -94,7 +100,7 @@ export function reportToPdf(doc: ReportDoc): Promise<Buffer> {
     pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(18).text(doc.title, MARGIN, MARGIN, { width, align: 'right' });
     pdf.fillColor('#475569').font('Helvetica').fontSize(9.5)
       .text(periodLabel(doc), { width, align: 'right' })
-      .text(`Building: ${doc.building || 'All buildings'}`, { width, align: 'right' })
+      .text([`Building: ${doc.building || 'All buildings'}`, extraFilters(doc)].filter(Boolean).join('  ·  '), { width, align: 'right' })
       .text(COMPANY_NAME_LINE, { width, align: 'right' });
     let y = Math.max(pdf.y, MARGIN + 60) + 14;
 
