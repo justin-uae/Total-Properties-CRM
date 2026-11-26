@@ -30,7 +30,13 @@ export type EmailAddress = { name?: string; address: string };
 export type EmailAttachmentMeta = { fileId: string; filename: string; size: number; contentType: string; inline?: boolean };
 
 const FIRST_SYNC_LOOKBACK_DAYS = 30;
-const MAX_MESSAGES_PER_FOLDER_PER_RUN = 150;
+// Kept small so a sync fits comfortably in a 512 MB Render instance: messages are downloaded
+// FETCH_CHUNK at a time, at most MAX_MESSAGES_PER_FOLDER_PER_RUN per folder per run (the next run —
+// every 5 min from cron, every 2 min while the Email Center is open — carries on from there).
+const MAX_MESSAGES_PER_FOLDER_PER_RUN = 40;
+const FETCH_CHUNK = 10;
+// A message bigger than this is stored from its headers only (no body / attachments).
+const MAX_MESSAGE_BYTES = 30 * 1024 * 1024;
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const SYNC_STATE_KEY = 'emailCenterSync';
 export const SIGNATURE_KEY = 'emailCenterSignature';
@@ -109,13 +115,21 @@ export function relayTransport(opts: { pool?: boolean } = {}) {
 function imapClient() {
   const cfg = mailboxConfig();
   if (!cfg.imap) throw new Error('The mailbox is not connected — set MAILBOX_ADDRESS, MAILBOX_IMAP_HOST and the mailbox password.');
-  return new ImapFlow({
+  const client = new ImapFlow({
     host: cfg.imap.host,
     port: cfg.imap.port,
     secure: cfg.imap.secure,
     auth: { user: cfg.imap.user, pass: cfg.imap.pass },
-    logger: false
+    logger: false,
+    connectionTimeout: 30_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 120_000
   });
+  // ImapFlow is an EventEmitter: a socket error / timeout with no 'error' listener is thrown as an
+  // uncaught exception and kills the whole Node process (Render then answers 502). The pending
+  // command still rejects, so the sync's own try/catch records the failure.
+  client.on('error', (err) => console.error('[mailbox] IMAP connection error:', err?.message || err));
+  return client;
 }
 
 // ─── Sync ────────────────────────────────────────────────────────────────────
@@ -199,7 +213,34 @@ async function storeFetchedMessage(folder: 'inbox' | 'sent', imapUid: string, se
   return true;
 }
 
-async function syncFolder(client: ImapFlow, mailboxPath: string, folder: 'inbox' | 'sent', state: SyncState) {
+/** Headers-only record for a message too large to download into the CRM. */
+async function storeOversizedMessage(folder: 'inbox' | 'sent', imapUid: string, seen: boolean, envelope: any, size: number) {
+  const from = envelope?.from?.[0];
+  const list = (v: any[] | undefined) => (v || []).filter((a) => a?.address).map((a) => ({ name: a.name || undefined, address: String(a.address).toLowerCase() }));
+  const note = `This email is ${Math.round(size / 1024 / 1024)} MB — too large to import into the CRM. Open it in Outlook or webmail to read it and download its attachments.`;
+  await prisma.emailMessage.upsert({
+    where: { folder_imapUid: { folder, imapUid } },
+    update: {},
+    create: {
+      folder,
+      direction: folder === 'inbox' ? 'inbound' : 'outbound',
+      imapUid,
+      messageId: envelope?.messageId || null,
+      inReplyTo: envelope?.inReplyTo || null,
+      fromName: from?.name || null,
+      fromAddress: from?.address ? String(from.address).toLowerCase() : mailboxConfig().address,
+      toAddresses: list(envelope?.to),
+      ccAddresses: list(envelope?.cc),
+      subject: envelope?.subject || null,
+      bodyText: note,
+      snippet: note,
+      isRead: folder === 'sent' ? true : seen,
+      occurredAt: envelope?.date ? new Date(envelope.date) : new Date()
+    }
+  });
+}
+
+async function syncFolder(client: ImapFlow, mailboxPath: string, folder: 'inbox' | 'sent', state: SyncState, checkpoint: () => Promise<void>) {
   const lock = await client.getMailboxLock(mailboxPath);
   try {
     const mailbox = client.mailbox;
@@ -219,16 +260,36 @@ async function syncFolder(client: ImapFlow, mailboxPath: string, folder: 'inbox'
     let lastUid = previous?.uidValidity === uidValidity ? previous.lastUid : 0;
     let imported = 0;
     if (batch.length) {
-      // No other IMAP command may run inside this loop (imapflow would deadlock) — only DB/storage work.
-      for await (const msg of client.fetch(batch, { uid: true, flags: true, source: true }, { uid: true })) {
-        if (msg.source) {
-          try {
-            if (await storeFetchedMessage(folder, `${uidValidity}:${msg.uid}`, Boolean(msg.flags?.has('\\Seen')), msg.source)) imported++;
-          } catch (err) {
-            console.error(`[mailbox] could not import ${folder} uid ${msg.uid}:`, err);
+      // Sizes / flags / headers first (cheap), so oversized messages are never downloaded.
+      // No other IMAP command may run inside a fetch loop (imapflow would deadlock), hence collecting first.
+      const meta: { uid: number; size: number; seen: boolean; envelope: any }[] = [];
+      for await (const m of client.fetch(batch, { uid: true, flags: true, size: true, envelope: true }, { uid: true })) {
+        meta.push({ uid: m.uid, size: m.size || 0, seen: Boolean(m.flags?.has('\\Seen')), envelope: m.envelope });
+      }
+      meta.sort((a, b) => a.uid - b.uid);
+      for (let i = 0; i < meta.length; i += FETCH_CHUNK) {
+        const chunk = meta.slice(i, i + FETCH_CHUNK);
+        for (const m of chunk.filter((c) => c.size > MAX_MESSAGE_BYTES)) {
+          await storeOversizedMessage(folder, `${uidValidity}:${m.uid}`, m.seen, m.envelope, m.size).then(() => imported++).catch((err) => console.error(`[mailbox] could not store oversized ${folder} uid ${m.uid}:`, err));
+        }
+        const small = chunk.filter((c) => c.size <= MAX_MESSAGE_BYTES);
+        if (small.length) {
+          const sources: { uid: number; source: Buffer }[] = [];
+          for await (const msg of client.fetch(small.map((c) => c.uid), { uid: true, source: true }, { uid: true })) {
+            if (msg.source) sources.push({ uid: msg.uid, source: msg.source });
+          }
+          for (const { uid, source } of sources) {
+            const m = chunk.find((c) => c.uid === uid)!;
+            try {
+              if (await storeFetchedMessage(folder, `${uidValidity}:${uid}`, m.seen, source)) imported++;
+            } catch (err) {
+              console.error(`[mailbox] could not import ${folder} uid ${uid}:`, err);
+            }
           }
         }
-        lastUid = Math.max(lastUid, msg.uid);
+        lastUid = Math.max(lastUid, ...chunk.map((c) => c.uid));
+        state[folder] = { uidValidity, lastUid };
+        await checkpoint(); // progress survives a crash / restart mid-sync
       }
     }
     state[folder] = { uidValidity, lastUid };
@@ -253,9 +314,10 @@ async function runSync() {
   let imported = 0;
   try {
     await client.connect();
-    imported += await syncFolder(client, 'INBOX', 'inbox', state);
+    const checkpoint = () => setSetting(SYNC_STATE_KEY, { ...state, lastImported: imported }).then(() => undefined);
+    imported += await syncFolder(client, 'INBOX', 'inbox', state, checkpoint);
     const sentPath = await findSentPath(client);
-    if (sentPath) imported += await syncFolder(client, sentPath, 'sent', state);
+    if (sentPath) imported += await syncFolder(client, sentPath, 'sent', state, checkpoint);
     await setSetting(SYNC_STATE_KEY, { ...state, lastSyncedAt: new Date().toISOString(), lastError: null, lastImported: imported });
     return { ok: true as const, imported };
   } catch (err: any) {

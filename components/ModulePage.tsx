@@ -704,6 +704,17 @@ export function ModulePage({ slug, canInvoice = true }: { slug: string; canInvoi
                         </button>
                       )
                     )}
+                    {module.slug === 'invoices' && (
+                      <a
+                        href={`/api/invoices/${row.id}/pdf`}
+                        download
+                        title="Download Invoice PDF"
+                        className="mr-2 inline-block rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                      >
+                        <Download className="inline h-3.5 w-3.5 mr-1" />
+                        PDF
+                      </a>
+                    )}
                     {module.slug === 'invoices' && row.data.email && (
                       <span className="mr-2 inline-flex flex-col items-end">
                         <button
