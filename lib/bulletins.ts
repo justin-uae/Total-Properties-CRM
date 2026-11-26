@@ -104,8 +104,9 @@ export async function sendBulletin(input: {
 }) {
   const settings = await getSettings();
   const companyName = String(settings.companyName || 'Total Business Centres');
-  const transport = relayTransport({ pool: true });
+  // Attachments are loaded before the pooled connection opens, so a failure here leaves nothing open.
   const { meta, mail: attachments } = await loadAttachments(input.attachmentIds);
+  const transport = relayTransport({ pool: true });
   const sender = senderFor(companyName);
   const wrapped = bulletinEmailHtml({ category: input.category, subject: input.subject, bodyHtml: input.bodyHtml, location: input.location, companyName });
 

@@ -18,8 +18,11 @@ type ListItem = {
 };
 type FullMessage = ListItem & {
   messageId: string | null; references: string | null; inReplyTo: string | null; ccAddresses: Address[]; bccAddresses: Address[];
-  attachments: AttachmentRef[]; safeHtml: string; rawHtml?: string | null;
+  attachments: MessageAttachment[]; safeHtml: string; rawHtml?: string | null;
 };
+/** fileId: stored file (composed / forwarded mail). index: on the mail server, fetched on demand (synced mail). */
+type MessageAttachment = { fileId?: string; index?: number; filename: string; size: number; contentType: string; inline?: boolean };
+const attachmentUrl = (messageId: string, a: MessageAttachment) => (a.fileId ? `/api/files/${a.fileId}` : `/api/email/messages/${messageId}/attachments/${a.index}`);
 type Status = {
   address: string; name: string; canReceive: boolean; canSend: boolean; lastSyncedAt: string | null; lastError: string | null;
   signature: string; counts: { unread: number; drafts: number };
@@ -52,7 +55,7 @@ function listDate(value: string) {
 const fullDate = (value: string) => new Date(value).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /** Images stored in the CRM (/api/files/...) can't be loaded by outside recipients — drop them from quotes. */
-const stripCrmImages = (html: string) => html.replace(/<img[^>]+src="\/api\/files\/[^"]*"[^>]*>/gi, '[image]');
+const stripCrmImages = (html: string) => html.replace(/<img[^>]+src="\/api\/(files|email)\/[^"]*"[^>]*>/gi, '[image]');
 const prefixed = (subject: string | null, prefix: 'Re' | 'Fw') => {
   const s = subject || '';
   return new RegExp(`^${prefix === 'Re' ? 're' : 'fwd?'}:`, 'i').test(s) ? s : `${prefix}: ${s}`;
@@ -179,7 +182,7 @@ export function EmailCenter() {
     setComposeError('');
     setDraft({
       id: m.id, to: fmtList(m.toAddresses), cc: fmtList(m.ccAddresses), bcc: fmtList(m.bccAddresses), subject: m.subject || '',
-      html: m.rawHtml || '', attachments: m.attachments || [], inReplyTo: m.inReplyTo, references: m.references,
+      html: m.rawHtml || '', attachments: (m.attachments || []).filter((a): a is AttachmentRef => Boolean(a.fileId)), inReplyTo: m.inReplyTo, references: m.references,
       showCcBcc: Boolean(m.ccAddresses?.length || m.bccAddresses?.length), key: Date.now()
     });
   }
@@ -191,7 +194,7 @@ export function EmailCenter() {
     setDraft({ to: '', cc: '', bcc: '', subject: '', html: `<p><br></p>${signatureBlock()}`, attachments: [], key: Date.now() });
   }
 
-  function respond(mode: 'reply' | 'replyAll' | 'forward') {
+  async function respond(mode: 'reply' | 'replyAll' | 'forward') {
     if (!selected) return;
     const m = selected;
     const mine = (status?.address || '').toLowerCase();
@@ -202,8 +205,19 @@ export function EmailCenter() {
     setComposeError('');
     if (mode === 'forward') {
       const fwdHeader = `<p>---------- Forwarded message ----------<br>From: ${escapeHtml(fmtAddress({ name: m.fromName || undefined, address: m.fromAddress }))}<br>Date: ${fullDate(m.occurredAt)}<br>Subject: ${escapeHtml(m.subject || '')}<br>To: ${escapeHtml(fmtList(m.toAddresses))}${m.ccAddresses?.length ? `<br>Cc: ${escapeHtml(fmtList(m.ccAddresses))}` : ''}</p>`;
+      // Synced mail keeps its attachments on the mail server: copy them over so they can be sent.
+      let attachments: AttachmentRef[] = [];
+      const real = (m.attachments || []).filter((a) => !a.inline);
+      if (real.length) {
+        setToast('Preparing attachments…');
+        const res = await fetch(`/api/email/messages/${m.id}/attachments`, { method: 'POST' });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok) attachments = json.attachments || [];
+        else setComposeError(`Attachments couldn't be added: ${json.message || 'mail server unavailable'}. Attach them manually if needed.`);
+        setToast('');
+      }
       setDraft({
-        to: '', cc: '', bcc: '', subject: prefixed(m.subject, 'Fw'), attachments: m.attachments || [], key: Date.now(),
+        to: '', cc: '', bcc: '', subject: prefixed(m.subject, 'Fw'), attachments, key: Date.now(),
         html: `<p><br></p>${signatureBlock()}<br>${fwdHeader}${quoted}`
       });
       return;
@@ -482,7 +496,7 @@ export function EmailCenter() {
                 {visibleAttachments.length > 0 && (
                   <div className="mt-4 flex flex-wrap gap-2">
                     {visibleAttachments.map((a) => (
-                      <a key={a.fileId} href={`/api/files/${a.fileId}`} target="_blank" rel="noreferrer" className="flex max-w-full items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs hover:bg-slate-50">
+                      <a key={a.fileId || `i${a.index}`} href={attachmentUrl(selected.id, a)} target="_blank" rel="noreferrer" className="flex max-w-full items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs hover:bg-slate-50">
                         <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                         <span className="truncate font-semibold text-slate-700">{a.filename}</span>
                         <span className="shrink-0 text-slate-400">{formatBytes(a.size)}</span>

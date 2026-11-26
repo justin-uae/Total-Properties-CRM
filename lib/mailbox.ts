@@ -3,7 +3,7 @@ import path from 'path';
 import nodemailer from 'nodemailer';
 import type Mail from 'nodemailer/lib/mailer';
 import MailComposer from 'nodemailer/lib/mail-composer';
-import { ImapFlow } from 'imapflow';
+import { ImapFlow, type MessageStructureObject } from 'imapflow';
 import { simpleParser, type AddressObject } from 'mailparser';
 import { prisma } from '@/lib/db';
 import { downloadFile, uploadFile } from '@/lib/storage';
@@ -20,6 +20,11 @@ import { htmlToText } from '@/lib/sanitizeEmailHtml';
  *    Outlook / on the phone (turn off with MAILBOX_SAVE_SENT_TO_IMAP=false for servers such as
  *    Gmail or Microsoft 365 that already file SMTP-sent mail themselves).
  *
+ * Attachments of synced mail are NOT copied into Supabase storage (the mailbox holds GBs a
+ * month): only their metadata is stored, and getImapAttachment() streams one from the mail server
+ * when someone opens it. Attachments of mail written in the CRM are FileObjects (uploaded by the
+ * composer), and forwarding a synced message copies just that message's attachments.
+ *
  * Credentials are read from env vars only — never stored in the database.
  */
 
@@ -27,17 +32,27 @@ import { htmlToText } from '@/lib/sanitizeEmailHtml';
 export const EMAIL_MODULE = 'email-center';
 
 export type EmailAddress = { name?: string; address: string };
-export type EmailAttachmentMeta = { fileId: string; filename: string; size: number; contentType: string; inline?: boolean };
+/**
+ * fileId: stored in FileObject (composed / forwarded mail).
+ * index: position among a synced message's attachments (its URL key), fetched from the mail server on
+ * demand — by MIME `part` when known (large messages: only that part is downloaded), else by re-parsing.
+ */
+export type EmailAttachmentMeta = { fileId?: string; index?: number; part?: string; filename: string; size: number; contentType: string; inline?: boolean };
 
 const FIRST_SYNC_LOOKBACK_DAYS = 30;
-// Kept small so a sync fits comfortably in a 512 MB Render instance: messages are downloaded
-// FETCH_CHUNK at a time, at most MAX_MESSAGES_PER_FOLDER_PER_RUN per folder per run (the next run —
-// every 5 min from cron, every 2 min while the Email Center is open — carries on from there).
+// Sized for a 512 MB Render instance with a mailbox whose messages run up to ~30 MB: messages are
+// downloaded in chunks of at most FETCH_CHUNK messages / FETCH_CHUNK_BYTES (a single bigger message
+// goes alone), at most MAX_MESSAGES_PER_FOLDER_PER_RUN per folder per run — the next run (every
+// 5 min from cron, every 2 min while the Email Center is open) carries on from there.
 const MAX_MESSAGES_PER_FOLDER_PER_RUN = 40;
 const FETCH_CHUNK = 10;
-// A message bigger than this is stored from its headers only (no body / attachments).
-const MAX_MESSAGE_BYTES = 30 * 1024 * 1024;
-const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+const FETCH_CHUNK_BYTES = 8 * 1024 * 1024;
+// Messages up to this size are downloaded whole and parsed. Bigger ones (this mailbox has many
+// 10–30 MB emails) are never downloaded whole: only their MIME structure and text parts are
+// fetched, and each attachment is downloaded on its own when opened — parsing a 30 MB email in
+// one go costs ~180 MB of memory, too much for a 512 MB instance.
+const FULL_PARSE_MAX_BYTES = 3 * 1024 * 1024;
+const TEXT_PART_MAX_BYTES = 2 * 1024 * 1024;
 const SYNC_STATE_KEY = 'emailCenterSync';
 export const SIGNATURE_KEY = 'emailCenterSignature';
 
@@ -123,7 +138,7 @@ function imapClient() {
     logger: false,
     connectionTimeout: 30_000,
     greetingTimeout: 15_000,
-    socketTimeout: 120_000
+    socketTimeout: 5 * 60_000
   });
   // ImapFlow is an EventEmitter: a socket error / timeout with no 'error' listener is thrown as an
   // uncaught exception and kills the whole Node process (Render then answers 502). The pending
@@ -162,34 +177,30 @@ async function storeFetchedMessage(folder: 'inbox' | 'sent', imapUid: string, se
 
   // Our own CRM-sent mail is already stored (and appended to IMAP Sent) — don't import it twice.
   if (messageId && (await prisma.emailMessage.findFirst({ where: { folder, messageId }, select: { id: true } }))) return false;
+  if (await prisma.emailMessage.findUnique({ where: { folder_imapUid: { folder, imapUid } }, select: { id: true } })) return false;
 
-  const attachments: EmailAttachmentMeta[] = [];
-  const cidMap = new Map<string, string>();
-  for (const a of parsed.attachments || []) {
-    if (!a.content || a.size > MAX_ATTACHMENT_BYTES) continue;
-    const filename = a.filename || (a.contentType?.startsWith('image/') ? `image${path.extname(a.contentType.replace('/', '.'))}` : 'attachment');
-    try {
-      const file = await storeAttachment(a.content, filename, a.contentType);
-      const inline = Boolean(a.cid) && a.contentDisposition === 'inline';
-      if (a.cid) cidMap.set(a.cid, file.id);
-      attachments.push({ fileId: file.id, filename, size: a.size, contentType: a.contentType, inline });
-    } catch (err) {
-      console.error(`[mailbox] attachment upload failed for ${filename}:`, err);
-    }
-  }
-
+  // The row id is chosen up front so inline images (cid:) can point at its attachment URL.
+  const id = crypto.randomUUID();
   let html = typeof parsed.html === 'string' ? parsed.html : null;
-  if (html && cidMap.size) {
-    html = html.replace(/cid:([^"'\s)>]+)/gi, (match, cid) => (cidMap.has(cid) ? `/api/files/${cidMap.get(cid)}` : match));
-  }
+  const attachments: EmailAttachmentMeta[] = (parsed.attachments || []).map((a, index) => {
+    const filename = a.filename || (a.contentType?.startsWith('image/') ? `image-${index + 1}.${a.contentType.split('/')[1] || 'img'}` : `attachment-${index + 1}`);
+    let inline = false;
+    if (html && a.cid) {
+      const ref = `cid:${a.cid}`;
+      if (html.includes(ref)) {
+        html = html.split(ref).join(`/api/email/messages/${id}/attachments/${index}`);
+        inline = true;
+      }
+    }
+    return { index, filename, size: a.size || 0, contentType: a.contentType || 'application/octet-stream', inline };
+  });
   const text = parsed.text || (html ? htmlToText(html) : '');
   const from = addressList(parsed.from)[0];
   const references = Array.isArray(parsed.references) ? parsed.references.join(' ') : parsed.references || null;
 
-  await prisma.emailMessage.upsert({
-    where: { folder_imapUid: { folder, imapUid } },
-    update: {},
-    create: {
+  await prisma.emailMessage.create({
+    data: {
+      id,
       folder,
       direction: folder === 'inbox' ? 'inbound' : 'outbound',
       imapUid,
@@ -202,22 +213,126 @@ async function storeFetchedMessage(folder: 'inbox' | 'sent', imapUid: string, se
       ccAddresses: addressList(parsed.cc),
       bccAddresses: addressList(parsed.bcc),
       subject: parsed.subject || null,
-      bodyHtml: html,
-      bodyText: text,
-      snippet: text.replace(/\s+/g, ' ').slice(0, 200),
+      ...(() => {
+        const body = capBody(html, text);
+        return { bodyHtml: body.html, bodyText: body.text, snippet: body.text.replace(/\s+/g, ' ').slice(0, 200) };
+      })(),
       attachments,
       isRead: folder === 'sent' ? true : seen,
       occurredAt: parsed.date || new Date()
     }
+  }).catch((err) => {
+    // A concurrent sync (another instance / overlapping cron) may have stored it first.
+    if (err?.code === 'P2002') return;
+    throw err;
   });
   return true;
 }
 
-/** Headers-only record for a message too large to download into the CRM. */
-async function storeOversizedMessage(folder: 'inbox' | 'sent', imapUid: string, seen: boolean, envelope: any, size: number) {
+// Bodies live in Postgres: cap them so a few huge newsletters can't eat the database quota (which
+// would take the whole CRM down). An oversized HTML body falls back to its plain text.
+const MAX_STORED_HTML = 400 * 1024;
+const MAX_STORED_TEXT = 100 * 1024;
+function capBody(html: string | null, text: string) {
+  const note = '\n\n[Message shortened in the CRM — open it in Outlook or webmail to see all of it.]';
+  const cappedText = text.length > MAX_STORED_TEXT ? text.slice(0, MAX_STORED_TEXT) + note : text;
+  if (html && html.length > MAX_STORED_HTML) return { html: null, text: cappedText || htmlToText(html).slice(0, MAX_STORED_TEXT) + note };
+  return { html, text: cappedText };
+}
+
+function structureLeaves(node: MessageStructureObject | undefined, out: MessageStructureObject[] = []) {
+  if (!node) return out;
+  if (node.childNodes?.length) node.childNodes.forEach((child) => structureLeaves(child, out));
+  else out.push(node);
+  return out;
+}
+
+async function readPart(client: ImapFlow, uid: number | string, part: string, maxBytes?: number) {
+  const { content } = await client.download(String(uid), part, { uid: true, ...(maxBytes ? { maxBytes } : {}) });
+  const chunks: Buffer[] = [];
+  for await (const chunk of content) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}
+
+/**
+ * Large message: builds the record from envelope + MIME structure, downloading only the text
+ * parts. Must not run inside a fetch loop (it issues its own IMAP commands).
+ */
+async function storeFromStructure(
+  client: ImapFlow,
+  folder: 'inbox' | 'sent',
+  imapUid: string,
+  m: { uid: number; seen: boolean; envelope: any; structure?: MessageStructureObject }
+) {
+  const messageId = m.envelope?.messageId || null;
+  if (messageId && (await prisma.emailMessage.findFirst({ where: { folder, messageId }, select: { id: true } }))) return false;
+  if (await prisma.emailMessage.findUnique({ where: { folder_imapUid: { folder, imapUid } }, select: { id: true } })) return false;
+
+  const id = crypto.randomUUID();
+  const leaves = structureLeaves(m.structure);
+  const filenameOf = (n: MessageStructureObject) => n.dispositionParameters?.filename || n.parameters?.name || '';
+  const isAttachment = (n: MessageStructureObject) => n.disposition === 'attachment' || Boolean(filenameOf(n)) || !n.type?.startsWith('text/');
+  const htmlNode = leaves.find((n) => n.type === 'text/html' && !isAttachment(n));
+  const textNode = leaves.find((n) => n.type === 'text/plain' && !isAttachment(n));
+
+  let html = htmlNode ? (await readPart(client, m.uid, htmlNode.part || '1', TEXT_PART_MAX_BYTES)).toString('utf8') : null;
+  let text = textNode ? (await readPart(client, m.uid, textNode.part || '1', TEXT_PART_MAX_BYTES)).toString('utf8') : '';
+  const attachments: EmailAttachmentMeta[] = leaves.filter(isAttachment).map((n, index) => {
+    const contentType = n.type || 'application/octet-stream';
+    const cid = n.id ? n.id.replace(/^<|>$/g, '') : '';
+    let inline = false;
+    if (html && cid && html.includes(`cid:${cid}`)) {
+      html = html.split(`cid:${cid}`).join(`/api/email/messages/${id}/attachments/${index}`);
+      inline = true;
+    }
+    const encoded = n.size || 0;
+    return {
+      index,
+      part: n.part || '1',
+      filename: filenameOf(n) || (contentType.startsWith('image/') ? `image-${index + 1}.${contentType.split('/')[1] || 'img'}` : `attachment-${index + 1}`),
+      size: n.encoding?.toLowerCase() === 'base64' ? Math.floor((encoded * 3) / 4) : encoded,
+      contentType,
+      inline
+    };
+  });
+  if (!text && html) text = htmlToText(html);
+  const from = m.envelope?.from?.[0];
+  const list = (v: any[] | undefined) => (v || []).filter((a) => a?.address).map((a) => ({ name: a.name || undefined, address: String(a.address).toLowerCase() }));
+
+  await prisma.emailMessage.create({
+    data: {
+      id,
+      folder,
+      direction: folder === 'inbox' ? 'inbound' : 'outbound',
+      imapUid,
+      messageId,
+      inReplyTo: m.envelope?.inReplyTo || null,
+      references: m.envelope?.inReplyTo || null,
+      fromName: from?.name || null,
+      fromAddress: from?.address ? String(from.address).toLowerCase() : mailboxConfig().address,
+      toAddresses: list(m.envelope?.to),
+      ccAddresses: list(m.envelope?.cc),
+      bccAddresses: list(m.envelope?.bcc),
+      subject: m.envelope?.subject || null,
+      ...(() => {
+        const body = capBody(html, text);
+        return { bodyHtml: body.html, bodyText: body.text, snippet: body.text.replace(/\s+/g, ' ').slice(0, 200) };
+      })(),
+      attachments,
+      isRead: folder === 'sent' ? true : m.seen,
+      occurredAt: m.envelope?.date ? new Date(m.envelope.date) : new Date()
+    }
+  }).catch((err) => {
+    if (err?.code === 'P2002') return; // a concurrent sync stored it first
+    throw err;
+  });
+  return true;
+}
+
+/** Headers-only record — for a message that couldn't be imported — so nothing silently disappears. */
+async function storeHeadersOnly(folder: 'inbox' | 'sent', imapUid: string, seen: boolean, envelope: any, note: string) {
   const from = envelope?.from?.[0];
   const list = (v: any[] | undefined) => (v || []).filter((a) => a?.address).map((a) => ({ name: a.name || undefined, address: String(a.address).toLowerCase() }));
-  const note = `This email is ${Math.round(size / 1024 / 1024)} MB — too large to import into the CRM. Open it in Outlook or webmail to read it and download its attachments.`;
   await prisma.emailMessage.upsert({
     where: { folder_imapUid: { folder, imapUid } },
     update: {},
@@ -262,17 +377,31 @@ async function syncFolder(client: ImapFlow, mailboxPath: string, folder: 'inbox'
     if (batch.length) {
       // Sizes / flags / headers first (cheap), so oversized messages are never downloaded.
       // No other IMAP command may run inside a fetch loop (imapflow would deadlock), hence collecting first.
-      const meta: { uid: number; size: number; seen: boolean; envelope: any }[] = [];
-      for await (const m of client.fetch(batch, { uid: true, flags: true, size: true, envelope: true }, { uid: true })) {
-        meta.push({ uid: m.uid, size: m.size || 0, seen: Boolean(m.flags?.has('\\Seen')), envelope: m.envelope });
+      const meta: { uid: number; size: number; seen: boolean; envelope: any; structure?: MessageStructureObject }[] = [];
+      for await (const m of client.fetch(batch, { uid: true, flags: true, size: true, envelope: true, bodyStructure: true }, { uid: true })) {
+        meta.push({ uid: m.uid, size: m.size || 0, seen: Boolean(m.flags?.has('\\Seen')), envelope: m.envelope, structure: m.bodyStructure });
       }
       meta.sort((a, b) => a.uid - b.uid);
-      for (let i = 0; i < meta.length; i += FETCH_CHUNK) {
-        const chunk = meta.slice(i, i + FETCH_CHUNK);
-        for (const m of chunk.filter((c) => c.size > MAX_MESSAGE_BYTES)) {
-          await storeOversizedMessage(folder, `${uidValidity}:${m.uid}`, m.seen, m.envelope, m.size).then(() => imported++).catch((err) => console.error(`[mailbox] could not store oversized ${folder} uid ${m.uid}:`, err));
+      const chunks: (typeof meta)[] = [];
+      for (const m of meta) {
+        const last = chunks[chunks.length - 1];
+        const lastBytes = last ? last.reduce((sum, c) => sum + c.size, 0) : 0;
+        if (last && last.length < FETCH_CHUNK && lastBytes + m.size <= FETCH_CHUNK_BYTES) last.push(m);
+        else chunks.push([m]);
+      }
+      for (const chunk of chunks) {
+        for (const m of chunk.filter((c) => c.size > FULL_PARSE_MAX_BYTES)) {
+          try {
+            if (await storeFromStructure(client, folder, `${uidValidity}:${m.uid}`, m)) imported++;
+          } catch (err) {
+            // Keep its headers so it's still visible. If even that fails (database unavailable),
+            // the throw aborts the sync before lastUid moves past this chunk (retried next run).
+            console.error(`[mailbox] could not import large ${folder} uid ${m.uid}:`, err);
+            await storeHeadersOnly(folder, `${uidValidity}:${m.uid}`, m.seen, m.envelope, 'This email could not be displayed in the CRM. Open it in Outlook or webmail to read it.');
+            imported++;
+          }
         }
-        const small = chunk.filter((c) => c.size <= MAX_MESSAGE_BYTES);
+        const small = chunk.filter((c) => c.size <= FULL_PARSE_MAX_BYTES);
         if (small.length) {
           const sources: { uid: number; source: Buffer }[] = [];
           for await (const msg of client.fetch(small.map((c) => c.uid), { uid: true, source: true }, { uid: true })) {
@@ -283,7 +412,11 @@ async function syncFolder(client: ImapFlow, mailboxPath: string, folder: 'inbox'
             try {
               if (await storeFetchedMessage(folder, `${uidValidity}:${uid}`, m.seen, source)) imported++;
             } catch (err) {
+              // Unparseable message: keep its headers so it's still visible. If even that fails
+              // (database unavailable), the throw aborts the sync before lastUid moves past this chunk.
               console.error(`[mailbox] could not import ${folder} uid ${uid}:`, err);
+              await storeHeadersOnly(folder, `${uidValidity}:${uid}`, m.seen, m.envelope, 'This email could not be displayed in the CRM. Open it in Outlook or webmail to read it.');
+              imported++;
             }
           }
         }
@@ -359,6 +492,128 @@ export async function setImapSeen(imapUids: string[], seen: boolean) {
   } finally {
     await client.logout().catch(() => undefined);
   }
+}
+
+// ─── On-demand attachments ───────────────────────────────────────────────────
+
+type ImapAttachment = { filename: string; contentType: string; content: Buffer };
+type MessageRef = { id: string; folder: string; imapUid: string | null; attachments: unknown };
+
+// Opening an email with several inline images requests each one separately: cache the parsed
+// attachments briefly (bounded by size) and share in-flight downloads, so the message is pulled
+// from the mail server once rather than once per image.
+const ATTACHMENT_CACHE_TTL_MS = 10 * 60_000;
+const ATTACHMENT_CACHE_MAX_BYTES = 30 * 1024 * 1024;
+const attachmentCache = new Map<string, { at: number; bytes: number; items: ImapAttachment[] }>();
+const attachmentFetches = new Map<string, Promise<ImapAttachment[]>>();
+
+function cacheAttachments(id: string, items: ImapAttachment[]) {
+  const bytes = items.reduce((sum, a) => sum + a.content.length, 0);
+  if (bytes > ATTACHMENT_CACHE_MAX_BYTES / 2) return;
+  const now = Date.now();
+  for (const [key, entry] of attachmentCache) if (now - entry.at > ATTACHMENT_CACHE_TTL_MS) attachmentCache.delete(key);
+  let total = bytes + Array.from(attachmentCache.values()).reduce((sum, e) => sum + e.bytes, 0);
+  for (const [key, entry] of attachmentCache) {
+    if (total <= ATTACHMENT_CACHE_MAX_BYTES) break;
+    attachmentCache.delete(key); // Map keeps insertion order: oldest first
+    total -= entry.bytes;
+  }
+  attachmentCache.set(id, { at: now, bytes, items });
+}
+
+async function downloadImapAttachments(message: MessageRef): Promise<ImapAttachment[]> {
+  if (!message.imapUid) throw new Error('This email has no copy on the mail server.');
+  const [uidValidity, uid] = message.imapUid.split(':');
+  const client = imapClient();
+  try {
+    await client.connect();
+    const mailboxPath = message.folder === 'inbox' ? 'INBOX' : await findSentPath(client);
+    if (!mailboxPath) throw new Error('The Sent folder could not be found on the mail server.');
+    // readOnly (EXAMINE): opening an attachment must not change anything on the server.
+    const lock = await client.getMailboxLock(mailboxPath, { readOnly: true });
+    try {
+      const gone = new Error('This email is no longer on the mail server (it may have been deleted or moved in Outlook).');
+      if (!client.mailbox || String(client.mailbox.uidValidity) !== uidValidity) throw gone;
+      const msg = await client.fetchOne(uid, { source: true }, { uid: true });
+      if (!msg || !msg.source) throw gone;
+      const parsed = await simpleParser(msg.source);
+      return (parsed.attachments || []).map((a, index) => ({
+        filename: a.filename || `attachment-${index + 1}`,
+        contentType: a.contentType || 'application/octet-stream',
+        content: a.content
+      }));
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await client.logout().catch(() => undefined);
+  }
+}
+
+async function imapAttachmentsFor(message: MessageRef) {
+  const cached = attachmentCache.get(message.id);
+  if (cached && Date.now() - cached.at < ATTACHMENT_CACHE_TTL_MS) return cached.items;
+  let pending = attachmentFetches.get(message.id);
+  if (!pending) {
+    pending = downloadImapAttachments(message)
+      .then((items) => { cacheAttachments(message.id, items); return items; })
+      .finally(() => attachmentFetches.delete(message.id));
+    attachmentFetches.set(message.id, pending);
+  }
+  return pending;
+}
+
+/** Downloads just one MIME part (large messages) — memory is the attachment's size, not the email's. */
+async function downloadImapPart(message: MessageRef, meta: EmailAttachmentMeta): Promise<ImapAttachment> {
+  if (!message.imapUid || !meta.part) throw new Error('Attachment not found.');
+  const [uidValidity, uid] = message.imapUid.split(':');
+  const client = imapClient();
+  try {
+    await client.connect();
+    const mailboxPath = message.folder === 'inbox' ? 'INBOX' : await findSentPath(client);
+    if (!mailboxPath) throw new Error('The Sent folder could not be found on the mail server.');
+    const lock = await client.getMailboxLock(mailboxPath, { readOnly: true });
+    try {
+      if (!client.mailbox || String(client.mailbox.uidValidity) !== uidValidity) {
+        throw new Error('This email is no longer on the mail server (it may have been deleted or moved in Outlook).');
+      }
+      return { filename: meta.filename, contentType: meta.contentType, content: await readPart(client, uid, meta.part) };
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await client.logout().catch(() => undefined);
+  }
+}
+
+/** One attachment of a synced message, pulled from the mail server. */
+export async function getImapAttachment(message: MessageRef, index: number) {
+  const meta = ((message.attachments as EmailAttachmentMeta[]) || []).find((a) => a.index === index);
+  if (meta?.part) return downloadImapPart(message, meta);
+  const items = await imapAttachmentsFor(message);
+  const item = items[index];
+  if (!item) throw new Error('Attachment not found.');
+  return item;
+}
+
+/**
+ * For forwarding: makes every attachment of the message a stored FileObject (so the composer can
+ * send it), copying from the mail server only the ones that aren't stored yet.
+ */
+export async function materializeAttachments(message: MessageRef): Promise<EmailAttachmentMeta[]> {
+  const meta = ((message.attachments as EmailAttachmentMeta[]) || []).filter((a) => !a.inline);
+  if (meta.every((a) => a.fileId)) return meta;
+  const needsParse = meta.some((a) => !a.fileId && !a.part);
+  const items = needsParse ? await imapAttachmentsFor(message) : [];
+  const out: EmailAttachmentMeta[] = [];
+  for (const a of meta) {
+    if (a.fileId) { out.push(a); continue; }
+    const item = a.part ? await downloadImapPart(message, a) : typeof a.index === 'number' ? items[a.index] : undefined;
+    if (!item) continue;
+    const file = await storeAttachment(item.content, item.filename, item.contentType);
+    out.push({ fileId: file.id, filename: file.originalName, size: file.size, contentType: file.mimeType });
+  }
+  return out;
 }
 
 // ─── Send ────────────────────────────────────────────────────────────────────

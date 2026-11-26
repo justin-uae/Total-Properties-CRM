@@ -60,7 +60,8 @@ export const DELETE = guarded(async (_req: NextRequest, { params }: Ctx) => {
   if (!message.deletedAt && message.folder !== 'drafts') {
     return NextResponse.json({ message: 'Move the email to Trash first' }, { status: 400 });
   }
-  const fileIds = ((message.attachments as EmailAttachmentMeta[]) || []).map((a) => a.fileId);
+  // Only stored attachments (composed / forwarded mail); synced ones live on the mail server.
+  const fileIds = ((message.attachments as EmailAttachmentMeta[]) || []).map((a) => a.fileId).filter((f): f is string => Boolean(f));
   // An attachment can be shared with another message (forwarded, or a sent draft) — keep those.
   const unused: string[] = [];
   for (const fileId of fileIds) {
