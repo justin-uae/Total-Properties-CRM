@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { syncMailbox } from '@/lib/mailbox';
 import { prisma } from '@/lib/db';
 import { sendWhatsAppTemplate } from '@/lib/whatsapp';
 import { sendContractRenewalReminderEmail, sendContractExpiredEmail, sendChequeDepositReminderEmail, sendChequeDepositNoticeEmail, sendOutboundChequeReminderEmail } from '@/lib/mail';
@@ -41,5 +42,8 @@ export async function GET(req: Request) {
       await prisma.automationQueue.update({ where: { id: item.id }, data: { attempts: { increment: 1 }, lastError: err.message, status: item.attempts >= 2 ? 'Failed' : 'Pending' } });
     }
   }
-  return NextResponse.json({ processed: due.length });
+  // Piggybacks on this 5-minute cron to pull new mail into the Email Center, so it needs no Render
+  // cron service of its own. A mailbox failure is recorded on the sync state, never fails this run.
+  const mailbox = await syncMailbox().catch((err) => ({ ok: false, imported: 0, error: String(err?.message || err) }));
+  return NextResponse.json({ processed: due.length, mailbox });
 }

@@ -12,10 +12,10 @@ import { BRAND_ACCENT } from '@/lib/pdfBranding';
 import { currency, fmtDate, splitEmails } from '@/lib/utils';
 import { downloadFile } from '@/lib/storage';
 
-const CRM_CC_RECIPIENTS = ['karen@totalproperty.ae', 'info@totalproperty.ae'];
+export const CRM_CC_RECIPIENTS = ['karen@totalproperty.ae', 'info@totalproperty.ae'];
 
 /** Appended to every outgoing transactional email so recipients always have a way to reach the team. */
-function emailFooterHtml() {
+export function emailFooterHtml() {
   return `<div style="margin-top:24px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b">
     <p style="margin:0 0 6px;font-weight:600;color:#334155">Should you require any assistance, please contact our Management Team through any of the following:</p>
     <table style="font-size:12px"><tr>

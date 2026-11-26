@@ -11,12 +11,17 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   await assertCan(file.module, PermissionAction.VIEW);
   const blob = await downloadFile(file.storedName);
   const buffer = Buffer.from(await blob.arrayBuffer());
-  const forceDownload = new URL(req.url).searchParams.get('download') === 'true';
+  // Email attachments come from outside senders: only types that can't carry script (no HTML,
+  // SVG, XML…) may open inline on the CRM's origin — everything else is a download.
+  const untrusted = ['email-center', 'tenant-bulletin'].includes(file.module);
+  const safeInline = ['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'text/plain'].includes(file.mimeType);
+  const forceDownload = new URL(req.url).searchParams.get('download') === 'true' || (untrusted && !safeInline);
   const disposition = forceDownload ? 'attachment' : 'inline';
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       'Content-Type': file.mimeType,
-      'Content-Disposition': `${disposition}; filename="${file.originalName.replaceAll('"', '')}"`
+      'Content-Disposition': `${disposition}; filename="${file.originalName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(file.originalName)}`,
+      'X-Content-Type-Options': 'nosniff'
     }
   });
 }

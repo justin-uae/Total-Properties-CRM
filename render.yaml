@@ -35,6 +35,23 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
+      # Email Center / Tenant Bulletin mailbox — see .env.example for what each one does.
+      - key: MAILBOX_ADDRESS
+        value: karen@totalproperty.ae
+      - key: MAILBOX_NAME
+        sync: false
+      - key: MAILBOX_PASSWORD
+        sync: false
+      - key: MAILBOX_IMAP_HOST
+        value: mail.totalproperty.ae
+      - key: MAILBOX_IMAP_PORT
+        value: "993"
+      - key: MAILBOX_SMTP_HOST
+        value: mail.totalproperty.ae
+      - key: MAILBOX_SMTP_PORT
+        value: "465"
+      - key: MAILBOX_SAVE_SENT_TO_IMAP
+        value: "true"
       - key: STRIPE_SECRET_KEY
         sync: false
       - key: STRIPE_PUBLISHABLE_KEY
@@ -67,7 +84,8 @@ services:
       - key: CRON_SECRET
         sync: false
 
-  # Sends whatever expiry-scan queued (WhatsApp reminders, contract/cheque reminder emails) —
+  # Sends whatever expiry-scan queued (WhatsApp reminders, contract/cheque reminder emails) and
+  # pulls new mail into the Email Center —
   # see app/api/cron/automation/route.ts. Runs frequently so reminders go out promptly after
   # being queued, without needing anyone to click the manual "Send Reminder" buttons.
   - type: cron

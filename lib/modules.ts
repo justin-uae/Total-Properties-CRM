@@ -26,7 +26,9 @@ import {
   Building,
   FileBarChart,
   Wallet,
-  Landmark
+  Landmark,
+  Inbox,
+  Megaphone
 } from 'lucide-react';
 import { OUTBOUND_STATUSES, PAYMENT_PURPOSES } from '@/lib/outbound-cheques';
 
@@ -64,7 +66,7 @@ export type ModuleConfig = {
   slug: string;
   title: string;
   singular: string;
-  group: 'Dashboard' | 'Sales' | 'Operations' | 'Spaces' | 'Clients' | 'Finance' | 'Reports / Accounting' | 'Admin';
+  group: 'Dashboard' | 'Communication' | 'Sales' | 'Operations' | 'Spaces' | 'Clients' | 'Finance' | 'Reports / Accounting' | 'Admin';
   description: string;
   icon: any;
   defaultStatus?: string;
@@ -77,6 +79,8 @@ export type ModuleConfig = {
 };
 
 export const serviceTypes = ['Virtual Office', 'Co Working Office', 'Private Office', 'Meeting Room'];
+/** Business centre buildings a tenant can be registered at — also the location filter for Tenant Bulletins. */
+export const BUSINESS_CENTRES = ['Khalidiyah Towers', 'Al Ain Tower'];
 export const vatStatuses = ['VAT Registered', 'Non VAT Registered'];
 export const leadSources = ['Website', 'Total Property Website', 'OfficeBroker Website', 'OfficeRental Website', 'Telephone', 'WhatsApp', 'Walk-in', 'Google Ads', 'SEO', 'Referral', 'Instagram', 'Facebook', 'Agent/Broker', 'Existing Customer'];
 export const themes = [
@@ -96,6 +100,31 @@ export const modules: ModuleConfig[] = [
     group: 'Dashboard',
     description: 'Role based overview of leads, finance, operations and tasks.',
     icon: LayoutDashboard,
+    statuses: [],
+    fields: [],
+    tableFields: [],
+    systemOnly: true
+  },
+  // Communication — Master Admin only (no role is granted them in lib/permissions.ts).
+  {
+    slug: 'email-center',
+    title: 'Email Center',
+    singular: 'Email',
+    group: 'Communication',
+    description: 'The company mailbox inside the CRM: inbox, sent items, drafts, replies, forwards and attachments.',
+    icon: Inbox,
+    statuses: [],
+    fields: [],
+    tableFields: [],
+    systemOnly: true
+  },
+  {
+    slug: 'tenant-bulletin',
+    title: 'Tenant Bulletin',
+    singular: 'Bulletin',
+    group: 'Communication',
+    description: 'Send announcements, maintenance notices and business centre updates to active tenants — all locations or one building, everyone or selected tenants.',
+    icon: Megaphone,
     statuses: [],
     fields: [],
     tableFields: [],
@@ -385,10 +414,11 @@ export const modules: ModuleConfig[] = [
     icon: Users,
     defaultStatus: 'Active',
     statuses: ['Prospect', 'Active', 'On Hold', 'Leaving', 'Former'],
-    tableFields: ['contactName', 'telephone', 'email', 'status'],
+    tableFields: ['contactName', 'telephone', 'email', 'businessCentre', 'status'],
     fields: [
       { name: 'companyName', label: 'Company Name', type: 'text', required: true },
       { name: 'contactName', label: 'Contact Name', type: 'text', required: true },
+      { name: 'businessCentre', label: 'Business Centre Location', type: 'select', options: BUSINESS_CENTRES, required: true },
       { name: 'email', label: 'Email', type: 'email' },
       { name: 'telephone', label: 'Telephone', type: 'tel' },
       { name: 'tradeLicenseNumber', label: 'Trade Licence Number', type: 'text' },
@@ -744,4 +774,4 @@ export const modules: ModuleConfig[] = [
 
 export const moduleMap = Object.fromEntries(modules.map((m) => [m.slug, m]));
 
-export const moduleGroups = ['Dashboard', 'Sales', 'Operations', 'Spaces', 'Clients', 'Finance', 'Reports / Accounting', 'Admin'] as const;
+export const moduleGroups = ['Dashboard', 'Communication', 'Sales', 'Operations', 'Spaces', 'Clients', 'Finance', 'Reports / Accounting', 'Admin'] as const;

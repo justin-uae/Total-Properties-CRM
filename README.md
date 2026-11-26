@@ -9,6 +9,10 @@ A modern CRM system rebuilt in the requested stack:
 
 ## Main Features Included
 
+### Communication
+- Email Center — the company mailbox (karen@totalproperty.ae) inside the CRM: Inbox, Drafts, Sent Items, Starred, Archive, Deleted Items; reply, reply all, forward; attachments; signature
+- Tenant Bulletin — bulk announcements / maintenance notices to active tenants, filtered by Business Centre Location (All Locations, Khalidiyah Towers, Al Ain Tower) or hand-picked tenants, with per-tenant delivery history
+
 ### Sales
 - Leads
 - Web Form Leads
@@ -30,7 +34,7 @@ A modern CRM system rebuilt in the requested stack:
 - Floor plan placeholder
 
 ### Clients / Tenants
-- Clients / Tenants
+- Clients / Tenants (with Business Centre Location: Khalidiyah Towers / Al Ain Tower)
 - Contracts
 - Contract expiry and renewal reminders
 - Secure private documents
@@ -231,6 +235,26 @@ Add to `.env`:
 ```env
 CRON_SECRET="change-this-secret"
 ```
+
+## Email Center & Tenant Bulletin
+
+Both are Master Admin only and use the company mailbox configured by the `MAILBOX_*` env vars
+(see `.env.example`). Credentials live only in env vars, never in the database.
+
+- **Receiving** — IMAP. INBOX and the server's Sent folder are mirrored into the CRM when the Email
+  Center opens, on **Send / Receive**, every 2 minutes while it's open, and every 5 minutes from the
+  automation cron. The first sync imports the last 30 days; after that only new mail is fetched.
+  Attachments are stored in the private Supabase bucket.
+- **Sending** — through `MAILBOX_SMTP_*` (or the general `SMTP_*` relay when unset). A copy is
+  appended to the IMAP Sent folder so it also shows in Outlook (`MAILBOX_SAVE_SENT_TO_IMAP`).
+- **Archive / Delete** only affect the CRM copy; the message stays on the mail server. Read / unread
+  is mirrored back to the server.
+- **Inbound HTML** is sanitized and rendered in a script-less sandboxed iframe. Email attachments that
+  could carry script (HTML, SVG, …) always download instead of opening inline.
+- **Tenant Bulletins** go to clients with status **Active** and a valid email, one email per tenant
+  (nobody sees other recipients), sent through SendGrid (`SMTP_*`, from `SMTP_FROM`) to avoid the
+  cPanel mailbox's hourly sending cap, with Reply-To set to the mailbox so replies land in the Email Center. Choosing a
+  specific location only reaches tenants whose **Business Centre Location** is set to it.
 
 ## Production Recommendations
 

@@ -56,3 +56,11 @@ body {
    pair (blue / orange); the dark theme gets its own steps, not an automatic flip. */
 .viz-root { --viz-series-1: #2a78d6; --viz-series-2: #eb6834; --viz-grid: #eef0f3; --viz-axis: #cbd5e1; --viz-text-muted: #64748b; --viz-hover: rgba(148, 163, 184, 0.12); }
 [data-theme='dark-mode'] .viz-root { --viz-series-1: #3987e5; --viz-series-2: #d95926; --viz-grid: #1e293b; --viz-axis: #334155; --viz-text-muted: #94a3b8; --viz-hover: rgba(148, 163, 184, 0.10); }
+
+/* Rich-text composer (components/ui/RichTextEditor.tsx) */
+.rich-editor:empty::before { content: attr(data-placeholder); color: #94a3b8; pointer-events: none; }
+.prose-email ul { list-style: disc; padding-left: 1.4rem; }
+.prose-email ol { list-style: decimal; padding-left: 1.4rem; }
+.prose-email a { color: rgb(var(--accent)); text-decoration: underline; }
+.prose-email blockquote { border-left: 2px solid #cbd5e1; padding-left: .75rem; color: #475569; }
+.prose-email p { margin: 0 0 .5rem; }

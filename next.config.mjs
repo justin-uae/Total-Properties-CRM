@@ -7,7 +7,7 @@ try {
 } catch {}
 
 const nextConfig = {
-  serverExternalPackages: ['pdfkit'],
+  serverExternalPackages: ['pdfkit', 'imapflow', 'mailparser'],
   experimental: {
     serverActions: {
       allowedOrigins

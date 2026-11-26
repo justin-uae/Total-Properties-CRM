@@ -166,3 +166,60 @@ model AutomationQueue {
 
   @@index([status, runAt])
 }
+
+// Email Center — the company mailbox (MAILBOX_* env vars, see lib/mailbox.ts). Inbox and Sent
+// are mirrored from IMAP by syncMailbox(); mail sent from the CRM is stored straight away.
+// Drafts live only in the CRM. Archive / Trash are flags rather than folder moves so a later
+// sync can never re-insert a message the user already filed (sync is UID-based, per folder).
+model EmailMessage {
+  id           String    @id @default(cuid())
+  folder       String    // inbox | sent | drafts
+  direction    String    // inbound | outbound
+  imapUid      String?
+  messageId    String?
+  inReplyTo    String?
+  references   String?
+  fromName     String?
+  fromAddress  String
+  toAddresses  Json      @default("[]")
+  ccAddresses  Json      @default("[]")
+  bccAddresses Json      @default("[]")
+  subject      String?
+  bodyHtml     String?
+  bodyText     String?
+  snippet      String?
+  // [{ fileId, filename, size, contentType }] — files live in FileObject (module "email-center").
+  attachments  Json      @default("[]")
+  isRead       Boolean   @default(false)
+  isStarred    Boolean   @default(false)
+  archivedAt   DateTime?
+  deletedAt    DateTime?
+  sentById     String?
+  occurredAt   DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([folder, imapUid])
+  @@index([folder, occurredAt])
+  @@index([messageId])
+}
+
+// Tenant Bulletin — one row per bulk announcement, with the per-tenant delivery result.
+model Bulletin {
+  id           String   @id @default(cuid())
+  subject      String
+  category     String
+  bodyHtml     String
+  location     String   // "All Locations" or a BUSINESS_CENTRES entry
+  audience     String   // all | selected
+  // [{ clientId, companyName, email, ok, error? }]
+  recipients   Json     @default("[]")
+  attachments  Json     @default("[]")
+  sentCount    Int      @default(0)
+  failedCount  Int      @default(0)
+  sentById     String?
+  sentByName   String?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}

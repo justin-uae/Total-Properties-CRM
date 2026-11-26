@@ -1,6 +1,6 @@
 'use client';
 
-import { ModuleConfig, moduleMap } from '@/lib/modules';
+import { BUSINESS_CENTRES, ModuleConfig, moduleMap } from '@/lib/modules';
 import { currency, fmtDate, toDatetimeLocal, fromDatetimeLocal, isReminderDue } from '@/lib/utils';
 import { Spinner } from '@/components/ui/Spinner';
 import { Combobox } from '@/components/ui/Combobox';
@@ -123,6 +123,8 @@ export function ModulePage({ slug, canInvoice = true }: { slug: string; canInvoi
   const [showImport, setShowImport] = useState(false);
   const [editing, setEditing] = useState<RecordRow | null>(null);
   const [query, setQuery] = useState('');
+  // Clients / Tenants only: narrow the list to one business centre building.
+  const [locationFilter, setLocationFilter] = useState('');
   const [sortOrder, setSortOrder] = useSortOrder(slug);
   const [form, setForm] = useState<Record<string, any>>({ status: module.defaultStatus || module.statuses[0] || 'New' });
   const [dynamicRecords, setDynamicRecords] = useState<Record<string, RecordRow[]>>({});
@@ -194,11 +196,14 @@ export function ModulePage({ slug, canInvoice = true }: { slug: string; canInvoi
   }
 
   const filtered = useMemo(() => sortRecords(
-    rows.filter((row) => JSON.stringify(row).toLowerCase().includes(query.toLowerCase())),
+    rows.filter((row) =>
+      (!locationFilter || (locationFilter === '__none' ? !row.data?.businessCentre : row.data?.businessCentre === locationFilter)) &&
+      JSON.stringify(row).toLowerCase().includes(query.toLowerCase())
+    ),
     sortOrder,
     (row) => row.title || '',
     (row) => row.createdAt
-  ), [rows, query, sortOrder]);
+  ), [rows, query, sortOrder, locationFilter]);
 
   function startCreate() {
     setEditing(null);
@@ -422,6 +427,13 @@ export function ModulePage({ slug, canInvoice = true }: { slug: string; canInvoi
         </div>
         <div className="flex flex-wrap gap-2">
           <input value={query} onChange={(e) => setQuery(e.target.value)} className="input w-full sm:w-64" placeholder="Search records..." />
+          {module.slug === 'clients' && (
+            <select value={locationFilter} onChange={(e) => setLocationFilter(e.target.value)} className="input w-full sm:w-52" aria-label="Business centre location">
+              <option value="">All Locations</option>
+              {BUSINESS_CENTRES.map((b) => <option key={b} value={b}>{b}</option>)}
+              <option value="__none">No location set</option>
+            </select>
+          )}
           <SortSelect value={sortOrder} onChange={setSortOrder} />
           <button onClick={load} disabled={loading} className="btn-secondary flex items-center gap-2">
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
