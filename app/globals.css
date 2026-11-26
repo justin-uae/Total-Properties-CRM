@@ -64,3 +64,10 @@ body {
 .prose-email a { color: rgb(var(--accent)); text-decoration: underline; }
 .prose-email blockquote { border-left: 2px solid #cbd5e1; padding-left: .75rem; color: #475569; }
 .prose-email p { margin: 0 0 .5rem; }
+
+/* Table text that may be long (company names, contact names, free text). Wraps instead of
+   stretching the column: a max-width on a <td> itself is ignored by auto table layout, so this
+   goes on a block inside the cell. overflow-wrap:anywhere also lets long unbroken strings
+   (emails, references) break, so they can't force the column wider either. */
+.cell-text { display: block; max-width: 18rem; white-space: normal; overflow-wrap: anywhere; }
+.cell-text-wide { display: block; max-width: 24rem; white-space: normal; overflow-wrap: anywhere; }

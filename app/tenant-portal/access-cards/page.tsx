@@ -40,7 +40,7 @@ export default function TenantAccessCardsPage() {
               ) : rows.map((row) => (
                 <tr key={row.id}>
                   <td className="px-5 py-4 whitespace-nowrap">{row.data.itemType || '—'}</td>
-                  <td className="px-5 py-4 whitespace-nowrap">{row.data.identifier || '—'}</td>
+                  <td className="px-5 py-4"><span className="cell-text">{row.data.identifier || '—'}</span></td>
                   <td className="px-5 py-4 whitespace-nowrap">{row.data.numberOfItems || '—'}</td>
                   <td className="px-5 py-4 whitespace-nowrap">{fmtDate(row.data.issuedAt)}</td>
                   <td className="px-5 py-4 whitespace-nowrap"><span className="status-pill bg-orange-50 text-orange-700">{row.status}</span></td>

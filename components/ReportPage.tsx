@@ -246,7 +246,10 @@ function ReportTableCard({ table }: { table: ReportTable }) {
               {table.rows.map((r, i) => (
                 <tr key={i} className="hover:bg-slate-50/60">
                   {table.columns.map((c) => (
-                    <td key={c.key} className={`whitespace-nowrap px-4 py-2.5 ${right(c.format) ? 'text-right tabular-nums' : ''}`}>{formatValue(r[c.key], c.format) || '—'}</td>
+                    <td key={c.key} className={`px-4 py-2.5 ${right(c.format) ? 'whitespace-nowrap text-right tabular-nums' : c.format === 'date' ? 'whitespace-nowrap' : ''}`}>
+                      {/* Text columns (company, beneficiary, building...) wrap rather than stretch the table. */}
+                      {right(c.format) || c.format === 'date' ? formatValue(r[c.key], c.format) || '—' : <span className="cell-text">{formatValue(r[c.key], c.format) || '—'}</span>}
+                    </td>
                   ))}
                 </tr>
               ))}

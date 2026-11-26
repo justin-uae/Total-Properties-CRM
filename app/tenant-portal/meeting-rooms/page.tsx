@@ -133,7 +133,7 @@ export default function TenantMeetingRoomsPage() {
                 <tr><td className="px-5 py-8 text-slate-500" colSpan={5}>No bookings yet.</td></tr>
               ) : bookings.map((row) => (
                 <tr key={row.id}>
-                  <td className="px-5 py-4 whitespace-nowrap font-semibold">{row.data.roomName}</td>
+                  <td className="px-5 py-4 font-semibold"><span className="cell-text">{row.data.roomName}</span></td>
                   <td className="px-5 py-4 whitespace-nowrap">{fmtDate(row.data.bookingDate)}</td>
                   <td className="px-5 py-4 whitespace-nowrap">{row.data.startTime} - {row.data.endTime}</td>
                   <td className="px-5 py-4 whitespace-nowrap">{row.data.numberOfPeople || '—'}</td>

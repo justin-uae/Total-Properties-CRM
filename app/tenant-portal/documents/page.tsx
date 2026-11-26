@@ -48,7 +48,7 @@ export default function TenantDocumentsPage() {
               ) : rows.map((row) => (
                 <tr key={row.id}>
                   <td className="px-5 py-4 whitespace-nowrap">{row.data.documentType || '—'}</td>
-                  <td className="px-5 py-4 whitespace-nowrap">{row.data.documentNumber || '—'}</td>
+                  <td className="px-5 py-4"><span className="cell-text">{row.data.documentNumber || '—'}</span></td>
                   <td className="px-5 py-4 whitespace-nowrap">{fmtDate(row.data.expiryDate)}</td>
                   <td className="px-5 py-4 whitespace-nowrap"><span className="status-pill bg-orange-50 text-orange-700">{row.status}</span></td>
                   <td className="px-5 py-4 text-right">

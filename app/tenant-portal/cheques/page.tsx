@@ -81,7 +81,7 @@ export default function TenantChequesPage() {
                 return (
                   <tr key={row.id}>
                     <td className="px-5 py-4 whitespace-nowrap">{row.data.chequeNumber || '—'}</td>
-                    <td className="px-5 py-4 whitespace-nowrap">{row.data.bankName || '—'}</td>
+                    <td className="px-5 py-4"><span className="cell-text">{row.data.bankName || '—'}</span></td>
                     <td className="px-5 py-4 whitespace-nowrap">{currency(row.data.amount || 0)}</td>
                     <td className="px-5 py-4 whitespace-nowrap">{fmtDate(row.data.chequeDate)}</td>
                     <td className="px-5 py-4 whitespace-nowrap"><span className="status-pill bg-orange-50 text-orange-700">{row.status}</span></td>

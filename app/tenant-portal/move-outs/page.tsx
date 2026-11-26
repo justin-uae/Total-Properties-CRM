@@ -39,7 +39,7 @@ export default function TenantMoveOutsPage() {
                 <tr><td className="px-5 py-8 text-slate-500" colSpan={5}>No move-out records yet.</td></tr>
               ) : rows.map((row) => (
                 <tr key={row.id}>
-                  <td className="px-5 py-4 whitespace-nowrap">{row.data.officeUnit || '—'}</td>
+                  <td className="px-5 py-4"><span className="cell-text">{row.data.officeUnit || '—'}</span></td>
                   <td className="px-5 py-4 whitespace-nowrap">{fmtDate(row.data.moveOutDate)}</td>
                   <td className="px-5 py-4 whitespace-nowrap">{row.data.finalInvoiceStatus || '—'}</td>
                   <td className="px-5 py-4 whitespace-nowrap">{row.data.depositRefundStatus || '—'}</td>

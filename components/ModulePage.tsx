@@ -647,12 +647,12 @@ export function ModulePage({ slug, canInvoice = true }: { slug: string; canInvoi
             <tbody className="divide-y divide-slate-100">
               {loading ? <TableSkeleton cols={module.tableFields.length} /> : filtered.map((row) => (
                 <tr key={row.id} className="hover:bg-slate-50/70">
-                  <td className={`px-5 py-4 font-semibold ${module.slug === 'payments' ? 'max-w-[200px] whitespace-normal break-words' : 'whitespace-nowrap'}`}>{row.title}<p className="text-xs font-normal text-slate-400">{fmtDate(row.createdAt)}</p></td>
+                  <td className="px-5 py-4 align-top font-semibold"><span className="cell-text-wide min-w-[11rem]">{row.title}</span><p className="whitespace-nowrap text-xs font-normal text-slate-400">{fmtDate(row.createdAt)}</p></td>
                   {module.tableFields.map((field) => (
-                    <td key={field} className="px-5 py-4 whitespace-nowrap">
-                      {field === 'status' ? <span className="status-pill bg-orange-50 text-orange-700">{row.status}</span>
-                        : ((field === 'invoiceNumber' && row.data.importedInvoiceNumber) || (field === 'quoteNumber' && row.data.importedQuoteNumber)) ? <span title={`Uploaded as ${row.data.importedInvoiceNumber || row.data.importedQuoteNumber}`} className="cursor-help underline decoration-dotted underline-offset-4">{valueFor(row, field)}</span>
-                        : valueFor(row, field)}
+                    <td key={field} className="px-5 py-4 align-top">
+                      {field === 'status' ? <span className="status-pill whitespace-nowrap bg-orange-50 text-orange-700">{row.status}</span>
+                        : ((field === 'invoiceNumber' && row.data.importedInvoiceNumber) || (field === 'quoteNumber' && row.data.importedQuoteNumber)) ? <span title={`Uploaded as ${row.data.importedInvoiceNumber || row.data.importedQuoteNumber}`} className="cursor-help whitespace-nowrap underline decoration-dotted underline-offset-4">{valueFor(row, field)}</span>
+                        : <span className="cell-text">{valueFor(row, field)}</span>}
                     </td>
                   ))}
                   <td className="px-5 py-4 whitespace-nowrap text-right">

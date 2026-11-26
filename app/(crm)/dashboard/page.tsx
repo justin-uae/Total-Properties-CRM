@@ -112,7 +112,7 @@ export default async function DashboardPage() {
             <tbody className="divide-y divide-slate-100">
               {recent.map((row) => (
                 <tr key={row.id}>
-                  <td className="px-3 py-3 whitespace-nowrap font-semibold">{row.title}</td>
+                  <td className="px-3 py-3 font-semibold"><span className="cell-text-wide">{row.title}</span></td>
                   <td className="px-3 py-3 whitespace-nowrap capitalize">{row.module.replaceAll('-', ' ')}</td>
                   <td className="px-3 py-3 whitespace-nowrap"><span className="status-pill bg-orange-50 text-orange-700">{row.status}</span></td>
                   <td className="px-3 py-3 whitespace-nowrap text-slate-500">{fmtDate(row.createdAt)}</td>

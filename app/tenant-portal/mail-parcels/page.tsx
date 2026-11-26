@@ -40,8 +40,8 @@ export default function TenantMailParcelsPage() {
               ) : rows.map((row) => (
                 <tr key={row.id}>
                   <td className="px-5 py-4 whitespace-nowrap">{row.data.itemType || '—'}</td>
-                  <td className="px-5 py-4 whitespace-nowrap">{row.data.sender || '—'}</td>
-                  <td className="px-5 py-4 whitespace-nowrap">{row.data.trackingNumber || '—'}</td>
+                  <td className="px-5 py-4"><span className="cell-text">{row.data.sender || '—'}</span></td>
+                  <td className="px-5 py-4"><span className="cell-text">{row.data.trackingNumber || '—'}</span></td>
                   <td className="px-5 py-4 whitespace-nowrap">{fmtDate(row.data.receivedAt)}</td>
                   <td className="px-5 py-4 whitespace-nowrap"><span className="status-pill bg-orange-50 text-orange-700">{row.status}</span></td>
                 </tr>
