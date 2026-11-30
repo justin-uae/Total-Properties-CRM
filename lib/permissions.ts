@@ -1,5 +1,6 @@
 import { PermissionAction } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { PM_MODULES } from '@/lib/property-management';
 
 const ALL: PermissionAction[] = ['VIEW', 'CREATE', 'EDIT', 'DELETE', 'EXPORT', 'APPROVE', 'EMAIL', 'FINANCE', 'SETTINGS'];
 
@@ -20,6 +21,11 @@ const rolePermissions: Record<string, { modules: string[]; actions: PermissionAc
     {
       modules: ['reception-dashboard', 'visitors', 'mail-parcels', 'access-cards-keys', 'maintenance', 'meeting-room-bookings'],
       actions: ALL
+    },
+    {
+      // Property Management (see lib/property-management.ts).
+      modules: PM_MODULES,
+      actions: ['VIEW', 'CREATE', 'EDIT', 'DELETE', 'EXPORT']
     },
     {
       modules: ['clients'],

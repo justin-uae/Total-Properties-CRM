@@ -25,7 +25,19 @@ export function fmtDate(value?: string | Date | null) {
 
 /** The list title shown for a record, derived from its data. */
 export function recordTitle(module: string, data: any) {
+  if (module === 'pm-properties') return [data.building, data.unitNo].filter(Boolean).join(' — ') || 'Unit';
+  if (module === 'pm-commissions') return data.commissionTitle || 'Commission';
+  if (module === 'pm-documents') return data.docTitle || 'Document';
+  if (module === 'pm-requirements') return `Leasing requirements — ${data.companyName || 'company'}`;
+  if (module === 'pm-availability-lists') return data.listTitle || 'Availability list';
   return data.fullName || data.companyName || data.clientName || data.beneficiaryName || data.visitorName || data.roomName || data.unitName || data.invoiceNumber || data.quoteNumber || data.contractNumber || data.ruleName || data.serviceName || `${module} record`;
+}
+
+/** "Last updated by" for modules that show it (Property Management): who saved the record last. */
+export function stampUpdatedBy(data: Record<string, any>, user: { id: string; name: string }) {
+  data.updatedById = user.id;
+  data.updatedByName = user.name;
+  data.updatedAtIso = new Date().toISOString();
 }
 
 export function publicToken(prefix = 'tbc') {

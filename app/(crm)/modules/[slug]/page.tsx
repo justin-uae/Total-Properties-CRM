@@ -5,12 +5,17 @@ import { ReceptionDashboard } from '@/components/ReceptionDashboard';
 import { ReportPage } from '@/components/ReportPage';
 import { EmailCenter } from '@/components/EmailCenter';
 import { BulletinPage } from '@/components/BulletinPage';
+import { ManagementDirectory } from '@/components/property/ManagementDirectory';
+import { PropertyAvailability } from '@/components/property/PropertyAvailability';
+import { CommissionsPage } from '@/components/property/CommissionsPage';
+import { DocumentsPage } from '@/components/property/DocumentsPage';
+import { PM_COMMISSIONS, PM_DIRECTORY, PM_DOCUMENTS, PM_LISTS, PM_PROPERTIES, PM_REQUIREMENTS } from '@/lib/property-management';
 import { isReportKey } from '@/lib/report-types';
 import { moduleMap } from '@/lib/modules';
 import { can, requireUser } from '@/lib/auth';
 import { navHiddenModules } from '@/lib/roleNav';
 import { PermissionAction } from '@prisma/client';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -27,6 +32,21 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   if (isReportKey(slug)) return <ReportPage report={slug} />;
   if (slug === 'email-center') return <EmailCenter />;
   if (slug === 'tenant-bulletin') return <BulletinPage />;
+  if (slug === PM_PROPERTIES) {
+    return <PropertyAvailability canExport={can(user, slug, PermissionAction.EXPORT)} perms={{ create: can(user, slug, PermissionAction.CREATE), edit: can(user, slug, PermissionAction.EDIT), delete: can(user, slug, PermissionAction.DELETE) }} />;
+  }
+  // Availability lists live on the Property Availability page and company profiles.
+  if (slug === PM_LISTS) redirect(`/modules/${PM_PROPERTIES}`);
+  if (slug === PM_REQUIREMENTS) redirect(`/modules/${PM_DOCUMENTS}`);
+  if (slug === PM_DOCUMENTS) {
+    return <DocumentsPage canExport={can(user, slug, PermissionAction.EXPORT)} perms={{ create: can(user, slug, PermissionAction.CREATE), edit: can(user, slug, PermissionAction.EDIT), delete: can(user, slug, PermissionAction.DELETE) }} />;
+  }
+  if (slug === PM_COMMISSIONS) {
+    return <CommissionsPage canExport={can(user, slug, PermissionAction.EXPORT)} perms={{ create: can(user, slug, PermissionAction.CREATE), edit: can(user, slug, PermissionAction.EDIT), delete: can(user, slug, PermissionAction.DELETE) }} />;
+  }
+  if (slug === PM_DIRECTORY) {
+    return <ManagementDirectory canExport={can(user, slug, PermissionAction.EXPORT)} perms={{ create: can(user, slug, PermissionAction.CREATE), edit: can(user, slug, PermissionAction.EDIT), delete: can(user, slug, PermissionAction.DELETE) }} />;
+  }
   if (slug === 'settings') {
     if (user.role !== 'MASTER_ADMIN') notFound();
     return <SettingsPage />;

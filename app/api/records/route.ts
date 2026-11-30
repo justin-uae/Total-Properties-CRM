@@ -5,7 +5,7 @@ import { assertCan, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { auditLog } from '@/lib/audit';
 import { moduleMap } from '@/lib/modules';
-import { ipFromHeaders, publicToken, recordTitle } from '@/lib/utils';
+import { ipFromHeaders, publicToken, recordTitle, stampUpdatedBy } from '@/lib/utils';
 import { meetingRoomClash } from '@/lib/meeting-rooms';
 import { generateTicketNumber } from '@/lib/tickets';
 import { generateContractNumber } from '@/lib/contracts';
@@ -13,6 +13,7 @@ import { generateInvoiceNumber } from '@/lib/invoices';
 import { generateQuotationNumber } from '@/lib/quotations';
 import { applyRolePermissions } from '@/lib/permissions';
 import { outboundAutoStatus } from '@/lib/outbound-cheques';
+import { isPmModule, PM_COMPANY_CHILDREN, PM_REQUIREMENTS } from '@/lib/property-management';
 
 export async function GET(req: NextRequest) {
   await requireUser();
@@ -33,7 +34,10 @@ export async function GET(req: NextRequest) {
       }))
     });
   }
-  const records = await prisma.record.findMany({ where: { module }, orderBy: { createdAt: 'desc' }, take: 500 });
+  // Property Management child records can be narrowed to one management company.
+  const companyId = req.nextUrl.searchParams.get('companyId');
+  const where = companyId && PM_COMPANY_CHILDREN.includes(module) ? { module, data: { path: ['companyId'], equals: companyId } } : { module };
+  const records = await prisma.record.findMany({ where, orderBy: { createdAt: 'desc' }, take: PM_COMPANY_CHILDREN.includes(module) ? 5000 : 500 });
   return NextResponse.json({ records });
 }
 
@@ -78,6 +82,14 @@ export async function POST(req: NextRequest) {
     await applyRolePermissions(created.id, role);
     await auditLog({ userId: user.id, action: 'CREATE_USER', module, recordId: created.id, ipAddress: ipFromHeaders(req.headers), after: data });
     return NextResponse.json({ user: created });
+  }
+
+  if (isPmModule(module)) stampUpdatedBy(data, user);
+
+  // One requirements sheet per management company.
+  if (module === PM_REQUIREMENTS) {
+    const exists = await prisma.record.findFirst({ where: { module, data: { path: ['companyId'], equals: data.companyId || '' } }, select: { id: true } });
+    if (exists) return NextResponse.json({ message: 'This company already has leasing requirements. Refresh the page to edit them.' }, { status: 409 });
   }
 
   if (module === 'maintenance') {

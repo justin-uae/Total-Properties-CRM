@@ -4,7 +4,8 @@ import { assertCan, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { auditLog } from '@/lib/audit';
 import { moduleMap } from '@/lib/modules';
-import { ipFromHeaders, recordTitle } from '@/lib/utils';
+import { ipFromHeaders, recordTitle, stampUpdatedBy } from '@/lib/utils';
+import { isPmModule, PM_COMPANY_CHILDREN, PM_DIRECTORY, PM_REQUIREMENTS } from '@/lib/property-management';
 import { deleteFile } from '@/lib/storage';
 import { meetingRoomClash } from '@/lib/meeting-rooms';
 import { applyRolePermissions } from '@/lib/permissions';
@@ -56,6 +57,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const clash = await meetingRoomClash(data, id);
     if (clash) return NextResponse.json({ message: `Booking clash with ${clash.title}` }, { status: 409 });
   }
+  if (isPmModule(before.module)) stampUpdatedBy(data, user);
   let status = String(body.status || data.status || before.status);
   if (before.module === 'outbound-cheques') {
     data.status = status = outboundAutoStatus(status, data.chequeDate);
@@ -73,6 +75,16 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       data
     }
   });
+  // Renaming a management company carries over to the name saved on its entries.
+  if (before.module === PM_DIRECTORY && before.title !== record.title) {
+    await prisma.$executeRaw`
+      UPDATE "Record" SET "data" = jsonb_set("data", '{companyName}', to_jsonb(${record.title}::text))
+      WHERE "module" = ANY(${PM_COMPANY_CHILDREN}) AND "data"->>'companyId' = ${id}`;
+    await prisma.record.updateMany({
+      where: { module: PM_REQUIREMENTS, data: { path: ['companyId'], equals: id } },
+      data: { title: recordTitle(PM_REQUIREMENTS, { companyName: record.title }) }
+    });
+  }
   await auditLog({ userId: user.id, action: 'UPDATE', module: before.module, recordId: id, ipAddress: ipFromHeaders(req.headers), before, after: record });
   return NextResponse.json({ record });
 }
@@ -92,7 +104,13 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     return NextResponse.json({ message: 'Not found' }, { status: 404 });
   }
   await assertCan(before.module, PermissionAction.DELETE);
-  const attachedFiles = await prisma.fileObject.findMany({ where: { recordId: id } });
+  // A management company takes its units, availability lists, documents, requirements and commissions with it.
+  const children = before.module === PM_DIRECTORY
+    ? await prisma.record.findMany({ where: { module: { in: PM_COMPANY_CHILDREN }, data: { path: ['companyId'], equals: id } }, select: { id: true } })
+    : [];
+  const ids = [id, ...children.map((c) => c.id)];
+  const attachedFiles = await prisma.fileObject.findMany({ where: { recordId: { in: ids } } });
+  if (children.length) await prisma.record.deleteMany({ where: { id: { in: children.map((c) => c.id) } } });
   await prisma.record.delete({ where: { id } });
   await Promise.allSettled(attachedFiles.map((f) => deleteFile(f.storedName)));
   await auditLog({ userId: user.id, action: 'DELETE', module: before.module, recordId: id, ipAddress: ipFromHeaders(req.headers), before });

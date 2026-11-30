@@ -28,8 +28,11 @@ import {
   Wallet,
   Landmark,
   Inbox,
-  Megaphone
+  Megaphone,
+  BookUser,
+  Network
 } from 'lucide-react';
+import { ADVERTISING_PERMISSIONS, COMMISSION_KINDS, COMMISSION_PAYERS, COMMISSION_RATE_TYPES, COMMISSION_VAT, DOC_CATEGORIES, DOC_FILE_TYPES, LIST_FILE_TYPES, PROPERTY_TYPES, UNIT_STATUSES } from '@/lib/property-management';
 import { OUTBOUND_STATUSES, PAYMENT_PURPOSES } from '@/lib/outbound-cheques';
 
 export type FieldType = 'text' | 'email' | 'tel' | 'number' | 'money' | 'textarea' | 'select' | 'date' | 'time' | 'datetime' | 'checkbox' | 'checkbox-group' | 'file' | 'file-multi' | 'password';
@@ -66,7 +69,7 @@ export type ModuleConfig = {
   slug: string;
   title: string;
   singular: string;
-  group: 'Dashboard' | 'Communication' | 'Sales' | 'Operations' | 'Spaces' | 'Clients' | 'Finance' | 'Reports / Accounting' | 'Admin';
+  group: 'Dashboard' | 'Communication' | 'Property Management' | 'Sales' | 'Operations' | 'Spaces' | 'Clients' | 'Finance' | 'Reports / Accounting' | 'Admin';
   description: string;
   icon: any;
   defaultStatus?: string;
@@ -129,6 +132,147 @@ export const modules: ModuleConfig[] = [
     fields: [],
     tableFields: [],
     systemOnly: true
+  },
+  // Property Management — management companies we source listings from. Master Admin and Reception
+  // (lib/permissions.ts). Custom pages: components/property/*.
+  {
+    slug: 'pm-directory',
+    title: 'Management Directory',
+    singular: 'Management Company',
+    group: 'Property Management',
+    description: 'Property management companies, their contacts and whether we may advertise their listings.',
+    icon: BookUser,
+    defaultStatus: 'Active',
+    statuses: ['Active', 'Inactive'],
+    tableFields: ['contactPerson', 'telephone', 'email', 'advertisingPermission'],
+    fields: [
+      { name: 'companyName', label: 'Management Company Name', type: 'text', required: true, colSpan: 2 },
+      { name: 'contactPerson', label: 'Contact Person', type: 'text', required: true },
+      { name: 'contactRole', label: 'Position / Role', type: 'text' },
+      { name: 'telephone', label: 'Contact Number', type: 'tel', required: true },
+      { name: 'email', label: 'Email Address', type: 'email' },
+      { name: 'website', label: 'Website', type: 'text', placeholder: 'https://' },
+      { name: 'advertisingPermission', label: 'Advertising Permission', type: 'select', options: ADVERTISING_PERMISSIONS, required: true },
+      { name: 'officeAddress', label: 'Office Address', type: 'textarea', colSpan: 2 },
+      { name: 'notes', label: 'Notes', type: 'textarea', colSpan: 2 }
+    ]
+  },
+  {
+    slug: 'pm-properties',
+    title: 'Property Availability',
+    singular: 'Unit',
+    group: 'Property Management',
+    description: 'Units available through management companies, as a tree: company, project, building and unit.',
+    icon: Network,
+    defaultStatus: 'Available',
+    statuses: UNIT_STATUSES,
+    tableFields: ['companyName', 'project', 'building', 'unitNo', 'propertyType', 'rent'],
+    fields: [
+      { name: 'companyId', label: 'Management Company', type: 'select', optionsSource: 'pm-directory', required: true },
+      { name: 'project', label: 'Project / Community', type: 'text', required: true, placeholder: 'e.g. United Square' },
+      { name: 'area', label: 'Area / Location', type: 'text', required: true, placeholder: 'e.g. Khalidiya' },
+      { name: 'building', label: 'Building', type: 'text', required: true, placeholder: 'e.g. United Square Oasis Tower' },
+      { name: 'unitNo', label: 'Unit No.', type: 'text', required: true },
+      { name: 'propertyType', label: 'Property Type', type: 'select', options: PROPERTY_TYPES, required: true },
+      { name: 'description', label: 'Description', type: 'text', placeholder: 'e.g. 3 bedrooms, C-3-Duplex' },
+      { name: 'rent', label: 'Rent Value (AED / year)', type: 'money' },
+      { name: 'sqm', label: 'Size (SQM)', type: 'number' },
+      { name: 'parking', label: 'No. of Parking', type: 'number' },
+      { name: 'facilities', label: 'Facilities', type: 'text', placeholder: 'e.g. Pool, Gym & Sauna' },
+      { name: 'statusNote', label: 'Status Note', type: 'text', placeholder: 'e.g. SD paid' },
+      { name: 'notes', label: 'Notes', type: 'textarea' }
+    ]
+  },
+  {
+    slug: 'pm-availability-lists',
+    title: 'Availability Lists',
+    singular: 'Availability List',
+    group: 'Property Management',
+    description: 'Availability lists received from management companies.',
+    icon: FileText,
+    defaultStatus: 'Current',
+    statuses: ['Current', 'Archived'],
+    tableFields: ['companyName', 'receivedDate'],
+    navHidden: true,
+    fields: [
+      { name: 'companyId', label: 'Management Company', type: 'select', optionsSource: 'pm-directory', required: true },
+      { name: 'listTitle', label: 'List Title', type: 'text', required: true },
+      { name: 'receivedDate', label: 'Received On', type: 'date' },
+      { name: 'files', label: 'Files', type: 'file-multi', accept: LIST_FILE_TYPES },
+      { name: 'notes', label: 'Notes', type: 'textarea' }
+    ]
+  },
+  {
+    slug: 'pm-documents',
+    title: 'Documents & Requirements',
+    singular: 'Document',
+    group: 'Property Management',
+    description: 'Agreements, listings, floor plans, brochures and leasing requirements of management companies.',
+    icon: FolderOpen,
+    defaultStatus: 'Current',
+    statuses: ['Current', 'Archived'],
+    tableFields: ['companyName', 'category', 'area', 'propertyType'],
+    fields: [
+      { name: 'companyId', label: 'Management Company', type: 'select', optionsSource: 'pm-directory', required: true },
+      { name: 'category', label: 'Category', type: 'select', options: DOC_CATEGORIES, required: true },
+      { name: 'docTitle', label: 'Document Title', type: 'text', required: true },
+      { name: 'area', label: 'Area / Location', type: 'text' },
+      { name: 'propertyType', label: 'Property Type', type: 'select', options: PROPERTY_TYPES },
+      { name: 'expiryDate', label: 'Expiry Date', type: 'date' },
+      { name: 'files', label: 'Files', type: 'file-multi', accept: DOC_FILE_TYPES },
+      { name: 'notes', label: 'Notes', type: 'textarea' }
+    ]
+  },
+  {
+    slug: 'pm-requirements',
+    title: 'Leasing Requirements',
+    singular: 'Leasing Requirements',
+    group: 'Property Management',
+    description: 'Required leasing documents, deposits, fees, payment terms and conditions per management company.',
+    icon: FileText,
+    defaultStatus: 'Current',
+    statuses: ['Current'],
+    tableFields: ['companyName', 'securityDeposit', 'agencyFee'],
+    navHidden: true,
+    fields: [
+      { name: 'companyId', label: 'Management Company', type: 'select', optionsSource: 'pm-directory', required: true },
+      { name: 'securityDeposit', label: 'Security Deposit', type: 'text' },
+      { name: 'agencyFee', label: 'Agency Fee', type: 'text' },
+      { name: 'otherFees', label: 'Other Fees', type: 'text' },
+      { name: 'minimumTerm', label: 'Minimum Lease Term', type: 'text' },
+      { name: 'noticePeriod', label: 'Notice Period', type: 'text' },
+      { name: 'paymentTerms', label: 'Payment Terms', type: 'textarea' },
+      { name: 'leasingConditions', label: 'Leasing Conditions', type: 'textarea' }
+    ]
+  },
+  {
+    slug: 'pm-commissions',
+    title: 'Commission Structure',
+    singular: 'Commission',
+    group: 'Property Management',
+    description: 'Commission rates, referral fees, agreements and payment terms per management company.',
+    icon: Banknote,
+    defaultStatus: 'Active',
+    statuses: ['Active', 'Inactive'],
+    tableFields: ['companyName', 'kind', 'rateType', 'rate'],
+    fields: [
+      { name: 'companyId', label: 'Management Company', type: 'select', optionsSource: 'pm-directory', required: true },
+      { name: 'kind', label: 'Kind', type: 'select', options: COMMISSION_KINDS, required: true },
+      { name: 'commissionTitle', label: 'Title', type: 'text', required: true },
+      { name: 'rateType', label: 'Rate Type', type: 'select', options: COMMISSION_RATE_TYPES, required: true },
+      { name: 'rate', label: 'Rate', type: 'number', required: true },
+      { name: 'minimum', label: 'Minimum (AED)', type: 'money' },
+      { name: 'vat', label: 'VAT', type: 'select', options: COMMISSION_VAT },
+      { name: 'paidBy', label: 'Paid By', type: 'select', options: COMMISSION_PAYERS },
+      { name: 'area', label: 'Area / Location', type: 'text' },
+      { name: 'propertyType', label: 'Property Type', type: 'select', options: PROPERTY_TYPES },
+      { name: 'paymentDue', label: 'When It Is Paid', type: 'text' },
+      { name: 'paymentTerms', label: 'Payment Terms', type: 'textarea' },
+      { name: 'startDate', label: 'Agreement Start', type: 'date' },
+      { name: 'expiryDate', label: 'Agreement End', type: 'date' },
+      { name: 'files', label: 'Agreements', type: 'file-multi', accept: DOC_FILE_TYPES },
+      { name: 'notes', label: 'Notes', type: 'textarea' }
+    ]
   },
   {
     slug: 'web-form-leads',
@@ -774,4 +918,4 @@ export const modules: ModuleConfig[] = [
 
 export const moduleMap = Object.fromEntries(modules.map((m) => [m.slug, m]));
 
-export const moduleGroups = ['Dashboard', 'Communication', 'Sales', 'Operations', 'Spaces', 'Clients', 'Finance', 'Reports / Accounting', 'Admin'] as const;
+export const moduleGroups = ['Dashboard', 'Communication', 'Property Management', 'Sales', 'Operations', 'Spaces', 'Clients', 'Finance', 'Reports / Accounting', 'Admin'] as const;

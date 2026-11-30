@@ -119,7 +119,7 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
                 {items.map((item) => {
                   const Icon = item.icon;
                   const href = item.slug === 'dashboard' ? '/dashboard' : `/modules/${item.slug}`;
-                  const active = pathname === href;
+                  const active = pathname === href || pathname.startsWith(`${href}/`);
                   return (
                     <Link key={item.slug} href={href} className={`sidebar-link ${active ? 'bg-white/15 text-white shadow' : 'text-white/75 hover:bg-white/10 hover:text-white'}`} onClick={() => setOpen(false)}>
                       <Icon className="h-4 w-4 shrink-0" />
