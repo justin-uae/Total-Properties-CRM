@@ -16,7 +16,7 @@ import { useUnitEditor } from './useUnitEditor';
 type Filters = { q: string; company: string; area: string; type: string; status: string };
 const EMPTY: Filters = { q: '', company: '', area: '', type: '', status: '' };
 /** Quick filters on the summary bar; '' = all. "open" = Available + Special Rate. */
-const QUICK = { open: OPEN_STATUSES, offer: ['Under Offer', 'Reserved'], let: ['Rented', 'Not Available'] } as const;
+const QUICK = { open: OPEN_STATUSES, offer: ['Under Offer', 'Reserved', 'Booked'], let: ['Rented', 'Not Available'] } as const;
 
 export function PropertyAvailability({ perms, canExport }: { perms: PmPerms; canExport: boolean }) {
   const [units, setUnits] = useState<PmUnit[]>([]);
@@ -59,7 +59,7 @@ export function PropertyAvailability({ perms, canExport }: { perms: PmPerms; can
       if (filters.type && d.propertyType !== filters.type) return false;
       if (filters.status && u.status !== filters.status) return false;
       if (quick && !(QUICK[quick] as readonly string[]).includes(u.status)) return false;
-      if (q && ![d.unitNo, d.building, d.project, d.area, d.description, d.facilities, d.propertyType, companyMap.get(d.companyId)?.title].some((v) => String(v || '').toLowerCase().includes(q))) return false;
+      if (q && ![d.unitNo, d.building, d.project, d.area, d.description, d.facilities, d.charges, d.propertyType, companyMap.get(d.companyId)?.title].some((v) => String(v || '').toLowerCase().includes(q))) return false;
       return true;
     });
   }, [units, filters, quick, companyMap]);
@@ -75,10 +75,10 @@ export function PropertyAvailability({ perms, canExport }: { perms: PmPerms; can
   const set = (k: keyof Filters, v: string) => setFilters((f) => ({ ...f, [k]: v }));
 
   function exportCsv() {
-    const head = ['Management Company', 'Project', 'Area', 'Building', 'Unit No.', 'Property Type', 'Description', 'Rent (AED)', 'SQM', 'Parking', 'Facilities', 'Status', 'Status Note', 'Last Updated', 'Updated By'];
+    const head = ['Management Company', 'Project', 'Area', 'Building', 'Unit No.', 'Property Type', 'Description', 'Rent (AED)', 'SQM', 'Parking', 'Security Deposit', 'Charges / Additional Information', 'Facilities', 'Status', 'Status Note', 'Last Updated', 'Updated By'];
     const rows = filtered.map((u) => {
       const d = u.data;
-      return [companyMap.get(d.companyId)?.title || d.companyName, d.project, d.area, d.building, d.unitNo, d.propertyType, d.description, d.rent, d.sqm, d.parking, d.facilities, u.status, d.statusNote,
+      return [companyMap.get(d.companyId)?.title || d.companyName, d.project, d.area, d.building, d.unitNo, d.propertyType, d.description, d.rent, d.sqm, d.parking, d.securityDeposit, d.charges, d.facilities, u.status, d.statusNote,
         new Date(d.updatedAtIso || u.updatedAt).toLocaleDateString('en-GB'), d.updatedByName];
     });
     downloadCsv('property-availability', head, rows);
@@ -108,7 +108,7 @@ export function PropertyAvailability({ perms, canExport }: { perms: PmPerms; can
       <div className={`${PANEL} grid grid-cols-2 divide-slate-100 lg:grid-cols-4 lg:divide-x`}>
         <Quick icon={Network} label="All units" value={counts.all} tone="bg-[rgb(var(--accent)/0.1)] text-[rgb(var(--accent))]" bar="bg-[rgb(var(--accent))]" active={quick === ''} onClick={() => setQuick('')} />
         <Quick icon={CheckCircle2} label="Available" value={counts.open} tone="bg-emerald-50 text-emerald-600" bar="bg-emerald-500" active={quick === 'open'} onClick={() => setQuick(quick === 'open' ? '' : 'open')} />
-        <Quick icon={Hourglass} label="Under offer / reserved" value={counts.offer} tone="bg-amber-50 text-amber-600" bar="bg-amber-500" active={quick === 'offer'} onClick={() => setQuick(quick === 'offer' ? '' : 'offer')} />
+        <Quick icon={Hourglass} label="Offer / reserved / booked" value={counts.offer} tone="bg-amber-50 text-amber-600" bar="bg-amber-500" active={quick === 'offer'} onClick={() => setQuick(quick === 'offer' ? '' : 'offer')} />
         <Quick icon={KeyRound} label="Rented / not available" value={counts.let} tone="bg-slate-100 text-slate-500" bar="bg-slate-400" active={quick === 'let'} onClick={() => setQuick(quick === 'let' ? '' : 'let')} />
       </div>
 

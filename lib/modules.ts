@@ -178,6 +178,8 @@ export const modules: ModuleConfig[] = [
       { name: 'rent', label: 'Rent Value (AED / year)', type: 'money' },
       { name: 'sqm', label: 'Size (SQM)', type: 'number' },
       { name: 'parking', label: 'No. of Parking', type: 'number' },
+      { name: 'securityDeposit', label: 'Security Deposit', type: 'text', placeholder: 'e.g. 5,000 or 5% of rent' },
+      { name: 'charges', label: 'Charges / Additional Information', type: 'textarea', placeholder: 'e.g. Chiller AED 3,000 / year, admin fee AED 1,000' },
       { name: 'facilities', label: 'Facilities', type: 'text', placeholder: 'e.g. Pool, Gym & Sauna' },
       { name: 'statusNote', label: 'Status Note', type: 'text', placeholder: 'e.g. SD paid' },
       { name: 'notes', label: 'Notes', type: 'textarea' }

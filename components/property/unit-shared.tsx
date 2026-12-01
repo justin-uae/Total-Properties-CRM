@@ -9,6 +9,7 @@ const STATUS_TONES: Record<string, string> = {
   'Special Rate': 'bg-violet-50 text-violet-700 ring-violet-200',
   'Under Offer': 'bg-amber-50 text-amber-700 ring-amber-200',
   Reserved: 'bg-sky-50 text-sky-700 ring-sky-200',
+  Booked: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
   Rented: 'bg-slate-100 text-slate-600 ring-slate-200',
   'Not Available': 'bg-rose-50 text-rose-700 ring-rose-200'
 };
@@ -28,6 +29,12 @@ export function fmtAed(value: unknown) {
   const n = typeof value === 'number' ? value : Number(String(value ?? '').replace(/[^0-9.]/g, ''));
   if (!Number.isFinite(n) || n === 0) return '';
   return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
+/** Security deposit is free text: a plain amount reads as AED, "5% of rent" stays as typed. */
+export function fmtDeposit(value: unknown) {
+  const s = String(value ?? '').trim();
+  return /^[\d,]+(\.\d+)?$/.test(s) ? `AED ${fmtAed(s) || '0'}` : s;
 }
 
 export function fmtNum(value: unknown) {

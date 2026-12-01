@@ -61,6 +61,17 @@ const prefixed = (subject: string | null, prefix: 'Re' | 'Fw') => {
   return new RegExp(`^${prefix === 'Re' ? 're' : 'fwd?'}:`, 'i').test(s) ? s : `${prefix}: ${s}`;
 };
 
+/** Stores a picture placed inside an email or the signature; it is attached inline when sent. */
+async function uploadEmailImage(file: File) {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('module', 'email-center');
+  const res = await fetch('/api/email/attachments', { method: 'POST', body: form });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.message || 'The image could not be uploaded.');
+  return `/api/files/${json.file.fileId}`;
+}
+
 function EmailBody({ html }: { html: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(200);
@@ -114,6 +125,8 @@ export function EmailCenter() {
   const [showSignature, setShowSignature] = useState(false);
   const [signatureDraft, setSignatureDraft] = useState('');
   const [savingSignature, setSavingSignature] = useState(false);
+  const [signatureError, setSignatureError] = useState('');
+  const [imageBusy, setImageBusy] = useState(false);
 
   const loadStatus = useCallback(async () => {
     const res = await fetch('/api/email/status');
@@ -313,13 +326,16 @@ export function EmailCenter() {
 
   async function saveSignature() {
     setSavingSignature(true);
+    setSignatureError('');
     const res = await fetch('/api/email/status', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ signature: signatureDraft }) });
     setSavingSignature(false);
-    if (res.ok) {
-      setShowSignature(false);
-      setToast('Signature saved');
-      loadStatus();
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      return setSignatureError(json.message || 'Could not save the signature');
     }
+    setShowSignature(false);
+    setToast('Signature saved');
+    loadStatus();
   }
 
   const notConfigured = status && !status.address;
@@ -341,7 +357,7 @@ export function EmailCenter() {
           <button onClick={() => sync()} disabled={syncing || !status?.canReceive} className="btn-secondary flex items-center gap-2">
             <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} /> Send / Receive
           </button>
-          <button onClick={() => { setSignatureDraft(status?.signature || ''); setShowSignature(true); }} className="btn-secondary flex items-center gap-2">
+          <button onClick={() => { setSignatureDraft(status?.signature || ''); setSignatureError(''); setShowSignature(true); }} className="btn-secondary flex items-center gap-2">
             <Settings2 className="h-4 w-4" /> <span className="hidden sm:inline">Signature</span>
           </button>
           <button onClick={compose} disabled={!status?.canSend} className="btn-primary flex items-center gap-2"><PenSquare className="h-4 w-4" /> New Email</button>
@@ -518,7 +534,7 @@ export function EmailCenter() {
           <div className="flex max-h-[100dvh] w-full max-w-3xl flex-col overflow-hidden bg-white shadow-2xl sm:max-h-[92vh] sm:rounded-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
               <p className="font-bold">{draft.inReplyTo ? 'Reply' : draft.subject.startsWith('Fw:') ? 'Forward' : 'New Email'}</p>
-              <button onClick={closeComposer} disabled={sending || savingDraft} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close (saves a draft)" title="Close — saves a draft">
+              <button onClick={closeComposer} disabled={sending || savingDraft || imageBusy} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close (saves a draft)" title="Close — saves a draft">
                 {savingDraft ? <Spinner size="sm" /> : <X className="h-4 w-4" />}
               </button>
             </div>
@@ -533,15 +549,15 @@ export function EmailCenter() {
                 </>
               )}
               <input className="input" placeholder="Subject" value={draft.subject} onChange={(e) => edit({ subject: e.target.value })} disabled={sending} />
-              <RichTextEditor initialHtml={draft.html} resetKey={draft.key} onChange={(html) => edit({ html })} disabled={sending} />
+              <RichTextEditor initialHtml={draft.html} resetKey={draft.key} onChange={(html) => edit({ html })} disabled={sending} uploadImage={uploadEmailImage} onBusyChange={setImageBusy} />
               <AttachmentPicker module="email-center" value={draft.attachments} onChange={(attachments) => edit({ attachments })} disabled={sending} />
               {composeError && <p className="text-sm font-semibold text-red-600">{composeError}</p>}
             </div>
             <div className="flex flex-col-reverse gap-2 border-t border-slate-100 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <button onClick={discardDraft} disabled={sending} className="btn-secondary flex items-center justify-center gap-2 text-red-600"><Trash2 className="h-4 w-4" /> Discard</button>
+              <button onClick={discardDraft} disabled={sending || imageBusy} className="btn-secondary flex items-center justify-center gap-2 text-red-600"><Trash2 className="h-4 w-4" /> Discard</button>
               <div className="flex flex-col gap-2 sm:flex-row">
-                <button onClick={() => saveDraft(draft, false)} disabled={sending || savingDraft} className="btn-secondary">Save draft</button>
-                <button onClick={send} disabled={sending} className="btn-primary flex min-w-[110px] items-center justify-center gap-2">
+                <button onClick={() => saveDraft(draft, false)} disabled={sending || savingDraft || imageBusy} className="btn-secondary">Save draft</button>
+                <button onClick={send} disabled={sending || imageBusy} className="btn-primary flex min-w-[110px] items-center justify-center gap-2">
                   {sending ? <><Spinner size="sm" color="white" /> Sending...</> : <><Send className="h-4 w-4" /> Send</>}
                 </button>
               </div>
@@ -555,13 +571,14 @@ export function EmailCenter() {
           <div className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-2xl">
             <div className="mb-3 flex items-center justify-between">
               <p className="font-bold">Email Signature</p>
-              <button onClick={() => setShowSignature(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close"><X className="h-4 w-4" /></button>
+              <button onClick={() => setShowSignature(false)} disabled={imageBusy} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close"><X className="h-4 w-4" /></button>
             </div>
-            <p className="mb-3 text-sm text-slate-500">Added automatically to new emails, replies and forwards.</p>
-            <RichTextEditor initialHtml={signatureDraft} resetKey="signature" onChange={setSignatureDraft} minHeight={140} placeholder="e.g. Karen · Business Centre Management · +971 ..." />
+            <p className="mb-3 text-sm text-slate-500">Added automatically to new emails, replies and forwards. Use the image button, or paste, to add a picture.</p>
+            <RichTextEditor initialHtml={signatureDraft} resetKey="signature" onChange={setSignatureDraft} minHeight={140} placeholder="e.g. Karen · Business Centre Management · +971 ..." uploadImage={uploadEmailImage} onBusyChange={setImageBusy} />
+            {signatureError && <p className="mt-2 text-sm font-semibold text-red-600">{signatureError}</p>}
             <div className="mt-4 flex justify-end gap-2">
-              <button onClick={() => setShowSignature(false)} className="btn-secondary">Cancel</button>
-              <button onClick={saveSignature} disabled={savingSignature} className="btn-primary">{savingSignature ? 'Saving...' : 'Save signature'}</button>
+              <button onClick={() => setShowSignature(false)} disabled={imageBusy} className="btn-secondary">Cancel</button>
+              <button onClick={saveSignature} disabled={savingSignature || imageBusy} className="btn-primary">{savingSignature ? 'Saving...' : 'Save signature'}</button>
             </div>
           </div>
         </div>

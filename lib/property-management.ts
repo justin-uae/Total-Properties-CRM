@@ -21,7 +21,7 @@ export const PM_MODULES = [PM_DIRECTORY, PM_PROPERTIES, PM_LISTS, PM_DOCUMENTS, 
 export const PM_COMPANY_CHILDREN = [PM_PROPERTIES, PM_LISTS, PM_DOCUMENTS, PM_REQUIREMENTS, PM_COMMISSIONS];
 
 export const PROPERTY_TYPES = ['Apartment', 'Studio', 'Penthouse', 'Duplex', 'Townhouse', 'Villa', 'Office', 'Retail / Showroom', 'Warehouse', 'Land', 'Other'];
-export const UNIT_STATUSES = ['Available', 'Special Rate', 'Under Offer', 'Reserved', 'Rented', 'Not Available'];
+export const UNIT_STATUSES = ['Available', 'Special Rate', 'Under Offer', 'Reserved', 'Booked', 'Rented', 'Not Available'];
 
 /** Files accepted for availability lists: Excel / CSV, PDF and images. */
 export const LIST_FILE_TYPES = [

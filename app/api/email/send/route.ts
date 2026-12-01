@@ -3,7 +3,7 @@ import { PermissionAction } from '@prisma/client';
 import { assertCan } from '@/lib/auth';
 import { guarded } from '@/lib/api-guard';
 import { auditLog } from '@/lib/audit';
-import { EMAIL_MODULE, sendFromMailbox } from '@/lib/mailbox';
+import { EMAIL_MODULE, sendFromMailbox, storePastedImages } from '@/lib/mailbox';
 import { parseAddresses } from '@/lib/email-input';
 import { sanitizeEmailHtml } from '@/lib/sanitizeEmailHtml';
 import { ipFromHeaders } from '@/lib/utils';
@@ -19,7 +19,7 @@ export const POST = guarded(async (req: NextRequest) => {
   if (!to.list.length) return NextResponse.json({ message: 'Add at least one recipient' }, { status: 400 });
   const subject = String(body.subject || '').trim();
   if (!subject) return NextResponse.json({ message: 'Subject is required' }, { status: 400 });
-  const html = sanitizeEmailHtml(String(body.html || ''));
+  const html = await storePastedImages(sanitizeEmailHtml(String(body.html || '')));
 
   const sent = await sendFromMailbox({
     to: to.list,

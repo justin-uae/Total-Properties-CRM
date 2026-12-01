@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Building2, ChevronRight, Copy, ExternalLink, Layers, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import { PM_DIRECTORY } from '@/lib/property-management';
 import { CompanyAvatar, PANEL, PmPerms, PmRecord, UpdatedStamp } from './shared';
-import { fmtAed, fmtNum, groupCompanies, groupProjects, OPEN_STATUSES, PmUnit, ProjectNode, UnitStatusPill } from './unit-shared';
+import { fmtAed, fmtDeposit, fmtNum, groupCompanies, groupProjects, OPEN_STATUSES, PmUnit, ProjectNode, UnitStatusPill } from './unit-shared';
 
 export type TreeActions = {
   onAdd: (defaults: Record<string, any>) => void;
@@ -31,6 +31,7 @@ const STATUS_DOT: Record<string, string> = {
   'Special Rate': 'bg-violet-500',
   'Under Offer': 'bg-amber-500',
   Reserved: 'bg-sky-500',
+  Booked: 'bg-indigo-500',
   Rented: 'bg-slate-300',
   'Not Available': 'bg-rose-400'
 };
@@ -282,6 +283,7 @@ function UnitRow({ unit, perms, actions, hasActions }: { unit: PmUnit; perms: Pm
             <p className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">{[d.propertyType, d.description].filter(Boolean).join(' · ') || 'Unit'}</p>
             <p className="font-mono text-xs text-slate-500 [overflow-wrap:anywhere]">{d.unitNo}</p>
             {d.facilities && <p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]">{d.facilities}</p>}
+            <UnitTerms data={d} />
             <UpdatedStamp record={unit} className="mt-1 !text-[11px]" />
           </div>
         </div>
@@ -310,9 +312,21 @@ function UnitRow({ unit, perms, actions, hasActions }: { unit: PmUnit; perms: Pm
           {buttons}
         </div>
         {d.facilities && <p className="mt-1 truncate text-xs text-slate-500">{d.facilities}</p>}
+        <UnitTerms data={d} />
         <UpdatedStamp record={unit} className="mt-1 !text-[11px]" />
       </div>
     </li>
+  );
+}
+
+/** Security deposit and charges, only when filled in. */
+function UnitTerms({ data }: { data: Record<string, any> }) {
+  const deposit = fmtDeposit(data.securityDeposit);
+  return (
+    <>
+      {deposit && <p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]"><span className="font-semibold text-slate-600">Security deposit:</span> {deposit}</p>}
+      {data.charges && <p className="mt-0.5 whitespace-pre-line text-xs text-slate-500 [overflow-wrap:anywhere]"><span className="font-semibold text-slate-600">Charges / info:</span> {data.charges}</p>}
+    </>
   );
 }
 

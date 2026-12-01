@@ -147,6 +147,10 @@ export function UnitForm({ unit, defaults, companies, units, lockCompany, onClos
             </Field>
             <Field label="Size (SQM)">{input('sqm', { inputMode: 'decimal', placeholder: '0' })}</Field>
             <Field label="No. of parking">{input('parking', { inputMode: 'numeric', placeholder: '0' })}</Field>
+            <Field label="Security deposit (AED)">{input('securityDeposit', { placeholder: 'e.g. 5,000 or 5% of rent' })}</Field>
+            <Field label="Charges / additional information" span>
+              <textarea id="unit-charges" rows={2} className="input resize-y" disabled={saving} value={form.charges ?? ''} onChange={(e) => set('charges', e.target.value)} placeholder="e.g. Chiller AED 3,000 / year, admin fee AED 1,000" />
+            </Field>
             <Field label="Facilities" span>
               {input('facilities', { list: 'unit-facilities', placeholder: 'e.g. Pool, Gym & Sauna' })}
               <datalist id="unit-facilities">{suggest.facilities.map((v) => <option key={v} value={v} />)}</datalist>

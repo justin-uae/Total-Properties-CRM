@@ -648,6 +648,64 @@ export async function loadAttachments(fileIds: string[]) {
   return { meta, mail };
 }
 
+// ─── Images inside the message (signature, pasted pictures) ──────────────────
+
+const INLINE_IMAGE_TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+const MAX_INLINE_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Moves pasted images (data: URIs) into file storage and points the HTML at /api/files/<id>.
+ * Left in the HTML they bloat every stored copy, and Gmail / Outlook don't display them.
+ * Named by content hash, so saving the same draft again reuses the stored file. Other image types
+ * (an SVG in a quoted email, say) are left alone rather than blocking the send.
+ */
+export async function storePastedImages(html: string): Promise<string> {
+  const sources = new Set(Array.from(html.matchAll(/src="(data:[^"]*)"/gi), (m) => m[1]));
+  let out = html;
+  for (const source of sources) {
+    const match = source.match(/^data:(image\/[a-z]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+    const type = match?.[1].toLowerCase() || '';
+    if (!match || !INLINE_IMAGE_TYPES[type]) continue;
+    const content = Buffer.from(match[2], 'base64');
+    if (content.length > MAX_INLINE_IMAGE_BYTES) continue;
+    const storedName = `email/inline-${crypto.createHash('sha256').update(content).digest('hex')}.${INLINE_IMAGE_TYPES[type]}`;
+    let file = await prisma.fileObject.findFirst({ where: { storedName }, select: { id: true } });
+    if (!file) {
+      await uploadFile(storedName, content, type);
+      file = await prisma.fileObject.create({
+        data: { module: EMAIL_MODULE, originalName: `image.${INLINE_IMAGE_TYPES[type]}`, storedName, mimeType: type, size: content.length, isPrivate: true },
+        select: { id: true }
+      });
+    }
+    out = out.split(source).join(`/api/files/${file.id}`);
+  }
+  return out;
+}
+
+/**
+ * Outside recipients can't open /api/files/... (it needs a CRM login), so each image travels with
+ * the email as an inline attachment (cid:), which mail clients display without fetching anything.
+ */
+export async function embedCrmImages(html: string): Promise<{ html: string; attachments: Mail.Attachment[] }> {
+  const pattern = /src="(?:https?:\/\/[^"/]+)?\/api\/files\/([\w-]+)"/gi;
+  const ids = Array.from(new Set(Array.from(html.matchAll(pattern), (m) => m[1])));
+  if (!ids.length) return { html, attachments: [] };
+  const files = await prisma.fileObject.findMany({ where: { id: { in: ids }, module: EMAIL_MODULE, mimeType: { in: Object.keys(INLINE_IMAGE_TYPES) } } });
+  const known = new Set<string>();
+  const attachments: Mail.Attachment[] = [];
+  for (const f of files) {
+    try {
+      const content = Buffer.from(await (await downloadFile(f.storedName)).arrayBuffer());
+      attachments.push({ filename: f.originalName, contentType: f.mimeType, content, cid: `${f.id}@crm.inline`, contentDisposition: 'inline' });
+      known.add(f.id);
+    } catch (err) {
+      // A missing signature picture must not stop the email itself.
+      console.error('[mailbox] inline image unavailable:', f.id, err);
+    }
+  }
+  return { html: html.replace(pattern, (tag, id) => (known.has(id) ? `src="cid:${id}@crm.inline"` : tag)), attachments };
+}
+
 export async function getSignature() {
   const settings = await getSettings();
   return String(settings[SIGNATURE_KEY] || '');
@@ -669,6 +727,8 @@ export async function sendFromMailbox(input: {
   if (!cfg.address) throw new Error('The company mailbox is not configured (MAILBOX_ADDRESS).');
   const transport = mailboxTransport();
   const { meta, mail: attachments } = await loadAttachments(input.attachmentIds || []);
+  // The CRM's own copy keeps the /api/files links; only the outgoing email carries the images.
+  const embedded = await embedCrmImages(input.html);
   const messageId = `<${crypto.randomUUID()}@${cfg.address.split('@')[1] || 'crm.local'}>`;
   const text = htmlToText(input.html);
   const mail: Mail.Options = {
@@ -677,9 +737,9 @@ export async function sendFromMailbox(input: {
     cc: input.cc?.length ? input.cc : undefined,
     bcc: input.bcc?.length ? input.bcc : undefined,
     subject: input.subject,
-    html: input.html,
+    html: embedded.html,
     text,
-    attachments,
+    attachments: [...attachments, ...embedded.attachments],
     messageId,
     inReplyTo: input.inReplyTo || undefined,
     references: input.references || undefined

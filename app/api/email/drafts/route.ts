@@ -3,7 +3,7 @@ import { PermissionAction } from '@prisma/client';
 import { assertCan } from '@/lib/auth';
 import { guarded } from '@/lib/api-guard';
 import { prisma } from '@/lib/db';
-import { EMAIL_MODULE, mailboxConfig } from '@/lib/mailbox';
+import { EMAIL_MODULE, mailboxConfig, storePastedImages } from '@/lib/mailbox';
 import { parseAddresses } from '@/lib/email-input';
 import { htmlToText, sanitizeEmailHtml } from '@/lib/sanitizeEmailHtml';
 
@@ -12,7 +12,7 @@ export const POST = guarded(async (req: NextRequest) => {
   const user = await assertCan(EMAIL_MODULE, PermissionAction.EMAIL);
   const body = await req.json();
   const cfg = mailboxConfig();
-  const html = sanitizeEmailHtml(String(body.html || ''));
+  const html = await storePastedImages(sanitizeEmailHtml(String(body.html || '')));
   const text = htmlToText(html);
   const attachmentIds: string[] = Array.isArray(body.attachmentIds) ? body.attachmentIds.map(String) : [];
   const files = attachmentIds.length ? await prisma.fileObject.findMany({ where: { id: { in: attachmentIds } } }) : [];
