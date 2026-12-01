@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, CheckCircle2, Home, MapPinned, X } from 'lucide-react';
 import { PM_PROPERTIES, PROPERTY_TYPES, UNIT_STATUSES } from '@/lib/property-management';
 import { Spinner } from '@/components/ui/Spinner';
 import type { PmRecord } from './shared';
-import type { PmUnit } from './unit-shared';
+import { sameText, unitAreas, type PmUnit } from './unit-shared';
 
 /** Fields kept when using "Save & add another" — the next unit is usually in the same building. */
 const CARRY_OVER = ['companyId', 'project', 'area', 'building', 'propertyType', 'facilities', 'parking'];
@@ -26,6 +26,9 @@ export function UnitForm({ unit, defaults, companies, units, lockCompany, onClos
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [savedCount, setSavedCount] = useState(0);
+  // The location we filled in ourselves: it may be replaced when the project or building changes.
+  // One the user typed (or the saved one, when editing) is never touched.
+  const autoArea = useRef<string>(unit ? '' : String(defaults?.area || ''));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !saving) onClose(); };
@@ -43,17 +46,28 @@ export function UnitForm({ unit, defaults, companies, units, lockCompany, onClos
     const uniq = (list: unknown[]) => Array.from(new Set(list.map((v) => String(v || '').trim()).filter(Boolean))).sort();
     return {
       projects: uniq(ofCompany.map((u) => u.data.project)),
-      areas: uniq(units.map((u) => u.data.area)),
+      areas: uniq((ofProject.length && form.project ? ofProject : units).map((u) => u.data.area)),
       buildings: uniq(ofProject.map((u) => u.data.building)),
       facilities: uniq(units.map((u) => u.data.facilities))
     };
   }, [units, form.companyId, form.project]);
 
-  // Picking a known project fills its area.
-  function setProject(value: string) {
-    const match = units.find((u) => u.data.companyId === form.companyId && String(u.data.project || '').toLowerCase() === value.trim().toLowerCase());
-    setForm((f) => ({ ...f, project: value, area: f.area || match?.data.area || '' }));
+  // A known building (else project) fills its location, but only when all its units agree on it:
+  // a project such as "Bloom" spans several locations and guessing one gives wrong addresses.
+  function setPlace(name: 'companyId' | 'project' | 'building', value: string) {
+    const next: Record<string, any> = { ...form, [name]: value };
+    if (!unit && (!form.area || form.area === autoArea.current)) {
+      const ofProject = units.filter((u) => u.data.companyId === next.companyId && next.project && sameText(u.data.project, next.project));
+      const ofBuilding = ofProject.filter((u) => next.building && sameText(u.data.building, next.building));
+      const found = unitAreas(ofBuilding.length ? ofBuilding : ofProject);
+      next.area = autoArea.current = found.length === 1 ? found[0] : '';
+    }
+    setForm(next);
   }
+
+  // Easy mistake: pasting the company's office address instead of where the property is.
+  const officeAddress = companies.find((c) => c.id === form.companyId)?.data.officeAddress;
+  const isOfficeAddress = Boolean(form.area && officeAddress && sameText(form.area, officeAddress));
 
   async function save(addAnother: boolean) {
     setError('');
@@ -78,7 +92,8 @@ export function UnitForm({ unit, defaults, companies, units, lockCompany, onClos
       if (!res.ok) throw new Error(json.message || 'Could not save the unit');
       onSaved(json.record);
       if (addAnother) {
-        setForm((f) => ({ status: 'Available', ...Object.fromEntries(CARRY_OVER.map((k) => [k, f[k]])) }));
+        autoArea.current = String(data.area || '');
+        setForm((f) => ({ status: 'Available', ...Object.fromEntries(CARRY_OVER.map((k) => [k, f[k]])), area: data.area }));
         setSavedCount((n) => n + 1);
         setSaving(false);
         setTimeout(() => document.getElementById('unit-unitNo')?.focus(), 0);
@@ -111,22 +126,27 @@ export function UnitForm({ unit, defaults, companies, units, lockCompany, onClos
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
           <Section icon={MapPinned} title="Where">
             <Field label="Management company" required span>
-              <select id="unit-companyId" className="input" disabled={saving || lockCompany} required value={form.companyId || ''} onChange={(e) => set('companyId', e.target.value)}>
+              <select id="unit-companyId" className="input" disabled={saving || lockCompany} required value={form.companyId || ''} onChange={(e) => setPlace('companyId', e.target.value)}>
                 <option value="">Select a company...</option>
                 {companies.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
               </select>
             </Field>
             <Field label="Project / community" required>
-              <input id="unit-project" className="input" list="unit-projects" disabled={saving} required value={form.project ?? ''} onChange={(e) => setProject(e.target.value)} placeholder="e.g. United Square" />
+              <input id="unit-project" className="input" list="unit-projects" disabled={saving} required value={form.project ?? ''} onChange={(e) => setPlace('project', e.target.value)} placeholder="e.g. United Square" />
               <datalist id="unit-projects">{suggest.projects.map((v) => <option key={v} value={v} />)}</datalist>
             </Field>
-            <Field label="Area / location" required>
-              {input('area', { list: 'unit-areas', required: true, placeholder: 'e.g. Khalidiya' })}
-              <datalist id="unit-areas">{suggest.areas.map((v) => <option key={v} value={v} />)}</datalist>
-            </Field>
-            <Field label="Building" required span>
-              {input('building', { list: 'unit-buildings', required: true, placeholder: 'e.g. United Square Oasis Tower' })}
+            <Field label="Building / cluster" required>
+              {input('building', { list: 'unit-buildings', required: true, placeholder: 'e.g. Oasis Tower, Toledo', onChange: (e) => setPlace('building', e.target.value) })}
               <datalist id="unit-buildings">{suggest.buildings.map((v) => <option key={v} value={v} />)}</datalist>
+            </Field>
+            <Field label="Property location" required span>
+              {input('area', { list: 'unit-areas', required: true, placeholder: 'e.g. Khalidiya, Abu Dhabi', 'aria-describedby': 'unit-area-hint' })}
+              <datalist id="unit-areas">{suggest.areas.map((v) => <option key={v} value={v} />)}</datalist>
+              <p id="unit-area-hint" className={`mt-1.5 text-xs ${isOfficeAddress ? 'font-semibold text-amber-700' : 'text-slate-500'}`}>
+                {isOfficeAddress
+                  ? 'This is the management company’s office address. Enter where the property itself is.'
+                  : 'The area where this property is, not the management company’s office.'}
+              </p>
             </Field>
           </Section>
 

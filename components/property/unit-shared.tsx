@@ -44,10 +44,23 @@ export function fmtNum(value: unknown) {
 }
 
 export type BuildingNode = { key: string; name: string; units: PmUnit[] };
-export type ProjectNode = { key: string; name: string; area: string; buildings: BuildingNode[]; units: PmUnit[] };
+export type ProjectNode = { key: string; name: string; buildings: BuildingNode[]; units: PmUnit[] };
 export type CompanyNode = { key: string; companyId: string; projects: ProjectNode[]; units: PmUnit[] };
 
 const norm = (s: unknown) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+/** Same place name, ignoring case and spacing. */
+export const sameText = (a: unknown, b: unknown) => norm(a) === norm(b);
+
+/** Every distinct location among the units. A project can span several (e.g. Bloom: Al Bateen, JVC Dubai). */
+export function unitAreas(units: PmUnit[]): string[] {
+  const seen = new Map<string, string>();
+  for (const u of units) {
+    const area = String(u.data.area || '').trim();
+    if (area && !seen.has(norm(area))) seen.set(norm(area), area);
+  }
+  return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+}
+
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true });
 
 /** Groups a project's / company's units into project → building, matching names case-insensitively. */
@@ -57,8 +70,7 @@ export function groupProjects(units: PmUnit[], prefix: string): ProjectNode[] {
     const pName = String(u.data.project || 'No project').trim();
     const pKey = `${prefix}/p:${norm(pName)}`;
     let p = projects.get(pKey);
-    if (!p) projects.set(pKey, (p = { key: pKey, name: pName, area: String(u.data.area || '').trim(), buildings: [], units: [] }));
-    if (!p.area && u.data.area) p.area = String(u.data.area).trim();
+    if (!p) projects.set(pKey, (p = { key: pKey, name: pName, buildings: [], units: [] }));
     p.units.push(u);
     const bName = String(u.data.building || 'No building').trim();
     const bKey = `${pKey}/b:${norm(bName)}`;

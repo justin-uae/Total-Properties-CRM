@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Building2, ChevronRight, Copy, ExternalLink, Layers, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import { PM_DIRECTORY } from '@/lib/property-management';
 import { CompanyAvatar, PANEL, PmPerms, PmRecord, UpdatedStamp } from './shared';
-import { fmtAed, fmtDeposit, fmtNum, groupCompanies, groupProjects, OPEN_STATUSES, PmUnit, ProjectNode, UnitStatusPill } from './unit-shared';
+import { fmtAed, fmtDeposit, fmtNum, groupCompanies, groupProjects, OPEN_STATUSES, PmUnit, ProjectNode, unitAreas, UnitStatusPill } from './unit-shared';
 
 export type TreeActions = {
   onAdd: (defaults: Record<string, any>) => void;
@@ -35,6 +35,17 @@ const STATUS_DOT: Record<string, string> = {
   Rented: 'bg-slate-300',
   'Not Available': 'bg-rose-400'
 };
+
+/** One location in full; several as a short list. */
+function areaLabel(units: PmUnit[]) {
+  const areas = unitAreas(units);
+  return areas.length > 1 ? `${areas.length} locations: ${areas.join(' / ')}` : areas[0] || '';
+}
+/** The location to prefill, only when there is no doubt about it. */
+function onlyArea(units: PmUnit[]) {
+  const areas = unitAreas(units);
+  return areas.length === 1 ? areas[0] : undefined;
+}
 
 const openCount = (units: PmUnit[]) => units.filter((u) => OPEN_STATUSES.includes(u.status)).length;
 
@@ -164,8 +175,8 @@ function SelectionHeader({ node, trail, onSelect, companies, perms, actions }: {
   const max = rents.length ? Math.max(...rents) : 0;
   const open = openCount(node.units);
   const company = node.companyId ? companies.get(node.companyId) : undefined;
-  const addDefaults = { companyId: node.companyId, project: node.project?.name, area: node.project?.area, building: node.building, propertyType: node.kind === 'building' ? node.units[0]?.data.propertyType : undefined, facilities: node.kind === 'building' ? node.units[0]?.data.facilities : undefined };
-  const subtitle = node.kind === 'project' ? node.project?.area : node.kind === 'building' ? [node.project?.name, node.project?.area].filter(Boolean).join(' · ') : '';
+  const addDefaults = { companyId: node.companyId, project: node.project?.name, area: node.project ? onlyArea(node.units) : undefined, building: node.building, propertyType: node.kind === 'building' ? node.units[0]?.data.propertyType : undefined, facilities: node.kind === 'building' ? node.units[0]?.data.facilities : undefined };
+  const subtitle = node.kind === 'project' ? areaLabel(node.units) : node.kind === 'building' ? [node.project?.name, areaLabel(node.units)].filter(Boolean).join(' · ') : '';
 
   return (
     <div className={`${PANEL} p-5`}>
@@ -182,7 +193,7 @@ function SelectionHeader({ node, trail, onSelect, companies, perms, actions }: {
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div className="min-w-0">
           <h2 className="text-xl font-black tracking-tight text-slate-900 [overflow-wrap:anywhere]">{node.label}</h2>
-          {subtitle && <p className="mt-0.5 flex items-center gap-1 text-sm text-slate-500"><MapPin className="h-3.5 w-3.5" />{subtitle}</p>}
+          {subtitle && <p className="mt-0.5 flex items-start gap-1 text-sm text-slate-500"><MapPin className="mt-[3px] h-3.5 w-3.5 shrink-0" /><span className="[overflow-wrap:anywhere]">{subtitle}</span></p>}
         </div>
         <div className="flex shrink-0 gap-2">
           {company && node.kind === 'company' && node.key !== 'root' && (
@@ -240,7 +251,7 @@ function UnitGroups({ node, companies, showCompany, perms, actions, onSelect }: 
                 : <button onClick={() => onSelect(b.key)} className="block max-w-full truncate text-left text-sm font-bold text-slate-900 hover:text-[rgb(var(--accent))]">{b.label}</button>}
               <p className="truncate text-xs text-slate-500">
                 {showCompany && <>{companies.get(b.companyId || '')?.title || b.units[0]?.data.companyName} · </>}
-                {[b.project?.name, b.project?.area].filter(Boolean).join(' · ')}
+                {[b.project?.name, areaLabel(b.units)].filter(Boolean).join(' · ')}
               </p>
             </div>
             <span className="hidden shrink-0 text-xs text-slate-500 sm:block">
@@ -253,7 +264,7 @@ function UnitGroups({ node, companies, showCompany, perms, actions, onSelect }: 
             <span>Unit</span><span className="text-right">Rent (AED)</span><span className="text-right">SQM</span><span className="text-center">Parking</span><span>Status</span><span />
           </div>
           <ul className="divide-y divide-slate-100">
-            {b.units.map((u) => <UnitRow key={u.id} unit={u} perms={perms} actions={actions} hasActions={hasActions} />)}
+            {b.units.map((u) => <UnitRow key={u.id} unit={u} showArea={unitAreas(b.units).length > 1} perms={perms} actions={actions} hasActions={hasActions} />)}
           </ul>
         </section>
       ))}
@@ -261,7 +272,7 @@ function UnitGroups({ node, companies, showCompany, perms, actions, onSelect }: 
   );
 }
 
-function UnitRow({ unit, perms, actions, hasActions }: { unit: PmUnit; perms: PmPerms; actions: TreeActions; hasActions: boolean }) {
+function UnitRow({ unit, showArea, perms, actions, hasActions }: { unit: PmUnit; showArea: boolean; perms: PmPerms; actions: TreeActions; hasActions: boolean }) {
   const d = unit.data;
   const closed = ['Rented', 'Not Available'].includes(unit.status);
   const rent = fmtAed(d.rent);
@@ -282,6 +293,7 @@ function UnitRow({ unit, perms, actions, hasActions }: { unit: PmUnit; perms: Pm
           <div className="min-w-0">
             <p className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">{[d.propertyType, d.description].filter(Boolean).join(' · ') || 'Unit'}</p>
             <p className="font-mono text-xs text-slate-500 [overflow-wrap:anywhere]">{d.unitNo}</p>
+            {showArea && <UnitArea area={d.area} />}
             {d.facilities && <p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]">{d.facilities}</p>}
             <UnitTerms data={d} />
             <UpdatedStamp record={unit} className="mt-1 !text-[11px]" />
@@ -300,6 +312,7 @@ function UnitRow({ unit, perms, actions, hasActions }: { unit: PmUnit; perms: Pm
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-slate-900">{[d.propertyType, d.description].filter(Boolean).join(' · ') || 'Unit'}</p>
             <p className="truncate font-mono text-[11px] text-slate-400">{d.unitNo}</p>
+            {showArea && <UnitArea area={d.area} />}
           </div>
           <UnitStatusPill status={unit.status} note={d.statusNote} />
         </div>
@@ -317,6 +330,11 @@ function UnitRow({ unit, perms, actions, hasActions }: { unit: PmUnit; perms: Pm
       </div>
     </li>
   );
+}
+
+/** Shown per unit only when the units of one building don't share a location. */
+function UnitArea({ area }: { area?: string }) {
+  return <p className="mt-0.5 flex items-start gap-1 text-xs text-slate-500"><MapPin className="mt-0.5 h-3 w-3 shrink-0" /><span className="[overflow-wrap:anywhere]">{area || 'No location'}</span></p>;
 }
 
 /** Security deposit and charges, only when filled in. */
