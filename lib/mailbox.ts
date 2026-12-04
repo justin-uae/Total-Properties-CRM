@@ -15,8 +15,8 @@ import { htmlToText } from '@/lib/sanitizeEmailHtml';
  *
  *  - Receiving: IMAP. INBOX and the server's Sent folder are mirrored into EmailMessage by
  *    syncMailbox() — on demand from the Email Center and every 5 minutes from the automation cron.
- *  - Sending: the mailbox's own SMTP server (MAILBOX_SMTP_*), or the CRM's general SMTP_* relay
- *    when that isn't set. A copy is appended to the IMAP Sent folder so it also shows in
+ *  - Sending: the CRM's general SMTP_* relay (SendGrid), or the mailbox's own SMTP server when
+ *    MAILBOX_SMTP_HOST is set (it isn't: that server's IP got onto the Spamhaus blocklist). A copy is appended to the IMAP Sent folder so it also shows in
  *    Outlook / on the phone (turn off with MAILBOX_SAVE_SENT_TO_IMAP=false for servers such as
  *    Gmail or Microsoft 365 that already file SMTP-sent mail themselves).
  *

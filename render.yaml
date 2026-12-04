@@ -46,10 +46,6 @@ services:
         value: mail.totalproperty.ae
       - key: MAILBOX_IMAP_PORT
         value: "993"
-      - key: MAILBOX_SMTP_HOST
-        value: mail.totalproperty.ae
-      - key: MAILBOX_SMTP_PORT
-        value: "465"
       - key: MAILBOX_SAVE_SENT_TO_IMAP
         value: "true"
       - key: STRIPE_SECRET_KEY
