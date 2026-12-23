@@ -30,7 +30,7 @@ export async function GET() {
 
   const [contracts, documents, outbound] = await Promise.all([
     can(user, 'contracts', PermissionAction.VIEW)
-      ? prisma.record.findMany({ where: { module: 'contracts', status: { notIn: ['Expired', 'Cancelled'] } } })
+      ? prisma.record.findMany({ where: { module: 'contracts', status: { notIn: ['Renewed', 'Expired', 'Cancelled'] } } })
       : Promise.resolve([]),
     can(user, 'documents', PermissionAction.VIEW)
       ? prisma.record.findMany({ where: { module: 'documents', status: { notIn: ['Expired', 'Archived', 'Missing'] } } })

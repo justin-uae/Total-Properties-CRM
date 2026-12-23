@@ -795,7 +795,7 @@ export function ModulePage({ slug, canInvoice = true }: { slug: string; canInvoi
                         {emailSendError[row.id] && <span className="mt-0.5 text-[11px] font-medium text-red-600">{emailSendError[row.id]}</span>}
                       </span>
                     )}
-                    {module.slug === 'contracts' && row.data.email && !['Expired', 'Cancelled'].includes(row.status) && isReminderDue(row.data.renewalReminderAt, 0) && (
+                    {module.slug === 'contracts' && row.data.email && !['Renewed', 'Expired', 'Cancelled'].includes(row.status) && isReminderDue(row.data.renewalReminderAt, 0) && (
                       <button
                         onClick={() => setConfirmReminder({ url: `/api/contracts/${row.id}/renewal-reminder`, key: `${row.id}-renewal`, title: 'Send Renewal Reminder', description: `Send the renewal reminder email for ${row.title}?` })}
                         disabled={sendingEmail[`${row.id}-renewal`]}
@@ -805,7 +805,7 @@ export function ModulePage({ slug, canInvoice = true }: { slug: string; canInvoi
                         {sendingEmail[`${row.id}-renewal`] ? <Spinner size="sm" color="muted" /> : <Bell className="h-4 w-4" />}
                       </button>
                     )}
-                    {module.slug === 'contracts' && row.data.email && !['Expired', 'Cancelled'].includes(row.status) && isReminderDue(row.data.expiryReminderAt, 0) && (
+                    {module.slug === 'contracts' && row.data.email && !['Renewed', 'Expired', 'Cancelled'].includes(row.status) && isReminderDue(row.data.expiryReminderAt, 0) && (
                       <button
                         onClick={() => setConfirmReminder({ url: `/api/contracts/${row.id}/expiry-reminder`, key: `${row.id}-expiry`, title: 'Send Expiry Reminder', description: `Send the expiry reminder email for ${row.title}?` })}
                         disabled={sendingEmail[`${row.id}-expiry`]}

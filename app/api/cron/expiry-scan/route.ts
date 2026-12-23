@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   const targets = [
     {
       module: 'contracts',
-      excludeStatuses: ['Expired', 'Cancelled'],
+      excludeStatuses: ['Renewed', 'Expired', 'Cancelled'],
       dateField: 'expiryReminderAt',
       daysBefore: 0,
       itemLabel: (d: any) => `contract ${d.contractNumber || ''}`.trim(),
@@ -90,7 +90,7 @@ export async function GET(req: Request) {
     }
   }
 
-  await queueEmailReminders('contracts', ['Expired', 'Cancelled'], [
+  await queueEmailReminders('contracts', ['Renewed', 'Expired', 'Cancelled'], [
     { dateField: 'renewalReminderAt', flag: 'renewalEmailQueuedAt', trigger: 'Contract Renewal Reminder' },
     { dateField: 'expiryReminderAt', flag: 'expiryEmailQueuedAt', trigger: 'Contract Expired' }
   ]);

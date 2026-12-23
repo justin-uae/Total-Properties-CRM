@@ -584,7 +584,7 @@ export const modules: ModuleConfig[] = [
     description: 'Contract dates, renewal reminders, e-signature status and expiry alerts.',
     icon: FileText,
     defaultStatus: 'Draft',
-    statuses: ['Draft', 'Sent', 'Signed By Client', 'Signed By Company', 'Active', 'Expired', 'Cancelled'],
+    statuses: ['Draft', 'Sent', 'Signed By Client', 'Signed By Company', 'Active', 'Renewed', 'Expired', 'Cancelled'],
     tableFields: ['contractNumber', 'startDate', 'endDate', 'status'],
     fields: [
       { name: 'clientName', label: 'Client / Company', type: 'select', optionsSource: 'clients', optionsValueField: 'companyName', required: true, autofill: { targetField: 'email', sourceDataField: 'email' } },
